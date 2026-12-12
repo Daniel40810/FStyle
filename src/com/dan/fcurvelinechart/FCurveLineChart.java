@@ -79,6 +79,8 @@ public class FCurveLineChart extends JPanel {
     public boolean showGrid = true;
     public boolean showTooltip = true;
     public boolean showDots = true;
+    /** Reihen ohne negative Werte: die weiche Kurve schwingt nicht unter die Nulllinie. */
+    public boolean clampToZero = true;
     public int gridLineCount = 5;           // entspricht NiceScale maxTicks
 
     private String title = "";
@@ -558,6 +560,12 @@ public class FCurveLineChart extends JPanel {
         List<SplinePoint> list = Spline.createSpline((float) drawFraction, points);
         if (list.isEmpty()) {
             return;
+        }
+        if (clampToZero && !hasNegative(cs)) {
+            // Zaehlungen und Mengen: das Ueberschwingen des Splines endet an der Nulllinie
+            for (SplinePoint p : list) {
+                p.y = Math.min(p.y, zeroY);
+            }
         }
         Path2D.Double path = new Path2D.Double();
         boolean first = true;
@@ -1050,6 +1058,24 @@ public class FCurveLineChart extends JPanel {
 
     public boolean isShowDots() {
         return showDots;
+    }
+
+    public boolean isClampToZero() {
+        return clampToZero;
+    }
+
+    public void setClampToZero(boolean clampToZero) {
+        this.clampToZero = clampToZero;
+        repaint();
+    }
+
+    private static boolean hasNegative(FCurveSeries cs) {
+        for (double v : cs.getValues()) {
+            if (v < 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void setShowDots(boolean showDots) {

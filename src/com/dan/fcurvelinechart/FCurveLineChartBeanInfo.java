@@ -88,6 +88,7 @@ public class FCurveLineChartBeanInfo extends SimpleBeanInfo {
                 prop("showGrid", "Hintergrund-Gitter anzeigen"),
                 prop("showTooltip", "Glas-Tooltip beim Hover"),
                 prop("showDots", "Markierungspunkte beim Hover"),
+                prop("clampToZero", "Kurve ohne negative Werte bleibt ueber der Nulllinie"),
                 prop("gridLineCount", "Anzahl Gitterlinien / Achsen-Ticks"),
                 prop("valueFormat", "Zahlenformat der Y-Achse"),
                 prop("panelColorTop", "Panel-Verlauf oben"),
