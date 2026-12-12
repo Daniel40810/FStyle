@@ -81,6 +81,9 @@ public class FCurveLineChart extends JPanel {
     public boolean showDots = true;
     /** Reihen ohne negative Werte: die weiche Kurve schwingt nicht unter die Nulllinie. */
     public boolean clampToZero = true;
+    // vorgegebener Bereich, den die Achse mindestens umfasst (NaN: nur die Werte zählen)
+    private double rangeMin = Double.NaN;
+    private double rangeMax = Double.NaN;
     public int gridLineCount = 5;           // entspricht NiceScale maxTicks
 
     private String title = "";
@@ -344,6 +347,7 @@ public class FCurveLineChart extends JPanel {
 
     private Rectangle2D currentPlotRect; // fuer Hit-Tests
     private double axisBase;             // unteres Ende der Werteachse (0 oder darunter)
+    private double axisTop;              // oberes Ende der Werteachse
     private double zeroY;                // Bildhoehe der Nulllinie
 
     @Override
@@ -389,6 +393,7 @@ public class FCurveLineChart extends JPanel {
             double[] axis = axis();
             axisBase = axis[0];
             double axisRange = axis[1] * axis[2];
+            axisTop = axisBase + axisRange;
             // die Nulllinie: Von ihr aus wachsen die Kurven, nach oben wie nach unten
             zeroY = plot.getY() + plot.getHeight() + (axisBase / axisRange) * plot.getHeight();
 
@@ -826,6 +831,12 @@ public class FCurveLineChart extends JPanel {
     private double[] axis() {
         double max = globalMaxValue();
         double min = 0;
+        if (!Double.isNaN(rangeMin)) {
+            min = Math.min(min, rangeMin);
+        }
+        if (!Double.isNaN(rangeMax)) {
+            max = Math.max(max, rangeMax);
+        }
         if (model != null) {
             for (FCurveSeries s : model.getSeriesList()) {
                 if (!s.isVisible()) {
@@ -945,9 +956,35 @@ public class FCurveLineChart extends JPanel {
         return currentPlotRect == null ? -1 : (int) Math.round(zeroY);
     }
 
+    /**
+     * Ein Bereich, den die Werteachse mindestens umfasst, auch wenn die Werte
+     * ihn nicht erreichen: Mehrere Diagramme mit demselben Bereich bekommen
+     * dieselbe Achse und lassen sich vergleichen. {@code NaN} hebt eine Grenze auf.
+     */
+    public void setAxisRange(double min, double max) {
+        rangeMin = min;
+        rangeMax = max;
+        repaint();
+    }
+
+    /** Untere Grenze des vorgegebenen Bereichs oder {@code NaN}. */
+    public double getAxisRangeMinimum() {
+        return rangeMin;
+    }
+
+    /** Obere Grenze des vorgegebenen Bereichs oder {@code NaN}. */
+    public double getAxisRangeMaximum() {
+        return rangeMax;
+    }
+
     /** Unteres Ende der Werteachse aus der letzten Zeichnung: 0 oder, bei negativen Werten, darunter. */
     public double getAxisMinimum() {
         return axisBase;
+    }
+
+    /** Oberes Ende der Werteachse aus der letzten Zeichnung. */
+    public double getAxisMaximum() {
+        return axisTop;
     }
 
     /** Test-Hook: derselbe Weg wie ein Mausklick. */

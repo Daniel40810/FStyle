@@ -57,6 +57,8 @@ public class DefaultFGravityBubbleChartModel implements FGravityBubbleChartModel
         return e;
     }
 
+    private double reference;
+
     public void clear() {
         if (entries.isEmpty()) return;
         entries.clear();
@@ -79,8 +81,20 @@ public class DefaultFGravityBubbleChartModel implements FGravityBubbleChartModel
         return Collections.unmodifiableList(entries);
     }
 
+    /**
+     * Ein Bezugswert für die Größe der Blasen: Die größte Blase steht für den
+     * größeren aus diesem Wert und dem größten Eintrag. Mehrere Diagramme mit
+     * demselben Bezug zeigen gleiche Werte gleich groß. 0 hebt ihn auf.
+     */
+    public void setReferenceMaximum(double reference) {
+        this.reference = Math.max(0, reference);
+        pcs.firePropertyChange(PROP_VALUE, null, null);
+    }
+
+    public double getReferenceMaximum() { return reference; }
+
     public double getMaxValue() {
-        double max = 0;
+        double max = reference;
         for (int i = 0; i < entries.size(); i++) {
             double v = entries.get(i).getValue();
             if (v > max) max = v;

@@ -31,6 +31,7 @@ public class DefaultFIcebergChartModel implements FIcebergChartModel {
     private String valueUnit;
     private boolean maxValid;
     private double maxTotal;
+    private double referenceTotal;
 
     /** Leeres Model &mdash; JavaBean-tauglicher No-Arg-Konstruktor. */
     public DefaultFIcebergChartModel() { }
@@ -62,6 +63,21 @@ public class DefaultFIcebergChartModel implements FIcebergChartModel {
     public double getMaxTotal() {
         ensureMax();
         return maxTotal;
+    }
+
+    /**
+     * Ein Bezugswert für die Größe der Eisberge: Der größte Berg steht für den
+     * größeren aus diesem Wert und dem größten Eintrag. Mehrere Diagramme mit
+     * demselben Bezug zeigen gleiche Werte gleich groß. 0 hebt ihn auf.
+     */
+    public void setReferenceTotal(double reference) {
+        this.referenceTotal = Math.max(0, reference);
+        maxValid = false;
+        fireDataChanged();
+    }
+
+    public double getReferenceTotal() {
+        return referenceTotal;
     }
 
     @Override
@@ -254,7 +270,7 @@ public class DefaultFIcebergChartModel implements FIcebergChartModel {
         if (maxValid) {
             return;
         }
-        double m = 0;
+        double m = referenceTotal;
         for (int i = 0; i < bergs.size(); i++) {
             double t = bergs.get(i).total();
             if (t > m) {

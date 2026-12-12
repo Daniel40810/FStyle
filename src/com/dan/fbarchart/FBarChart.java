@@ -107,6 +107,9 @@ public class FBarChart extends JPanel {
     private double axisMin = 0;
     private double axisMax = 1;
     private int    axisLines = 5;
+    // vorgegebener Bereich, den die Achse mindestens umfasst (NaN: nur die Werte zählen)
+    private double rangeMin = Double.NaN;
+    private double rangeMax = Double.NaN;
 
     // ── Constructor ──────────────────────────────────────────────────────────
     public FBarChart() {
@@ -325,10 +328,12 @@ public class FBarChart extends JPanel {
                 max = Math.max(max, ds.getValue(i));
             }
         }
+        if (!Double.isNaN(rangeMin)) min = Math.min(min, rangeMin);
+        if (!Double.isNaN(rangeMax)) max = Math.max(max, rangeMax);
         int lines = Math.max(1, yGridLines);
         if (!niceAxis) {
             axisMin = min;
-            axisMax = Math.max(model.getMaxValue(), min + 1e-9);
+            axisMax = Math.max(Math.max(model.getMaxValue(), max), min + 1e-9);
             if (min < 0 && max <= 0) axisMax = 0;   // nur negative Werte: Die Achse endet an der Nulllinie
             axisLines = lines;
             return;
@@ -362,9 +367,16 @@ public class FBarChart extends JPanel {
         g2.setColor(gridColor);
         g2.setStroke(new BasicStroke(0.7f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL,
                 0, new float[]{4, 4}, 0));
+        // in einer flachen Fläche stünden die Zahlen übereinander: dann nur jede zweite (dritte …)
+        g2.setFont(axisFont);
+        double gap = ch / (double) Math.max(1, axisLines);
+        int every = Math.max(1, (int) Math.ceil((g2.getFontMetrics().getAscent() + 3) / Math.max(1, gap)));
         for (int i = 0; i <= axisLines; i++) {
             int gy = cy + ch - (int)(ch * i / (double) axisLines);
             g2.drawLine(cx, gy, cx + cw, gy);
+            if (i % every != 0) {
+                continue;
+            }
             // Y axis label
             double labelVal = axisMin + (axisMax - axisMin) * i / axisLines;
             if (Math.abs(labelVal) < (axisMax - axisMin) * 1e-9) labelVal = 0;
@@ -645,6 +657,23 @@ public class FBarChart extends JPanel {
 
     /** Oberes Ende der Werteachse aus der letzten Zeichnung. */
     public double getAxisMaximum() { return axisMax; }
+
+    /**
+     * Ein Bereich, den die Werteachse mindestens umfasst, auch wenn die Werte
+     * ihn nicht erreichen: Mehrere Diagramme mit demselben Bereich bekommen
+     * dieselbe Achse und lassen sich vergleichen. {@code NaN} hebt eine Grenze auf.
+     */
+    public void setAxisRange(double min, double max) {
+        rangeMin = min;
+        rangeMax = max;
+        repaint();
+    }
+
+    /** Untere Grenze des vorgegebenen Bereichs oder {@code NaN}. */
+    public double getAxisRangeMinimum() { return rangeMin; }
+
+    /** Obere Grenze des vorgegebenen Bereichs oder {@code NaN}. */
+    public double getAxisRangeMaximum() { return rangeMax; }
 
     /** Test-Hook: derselbe Weg wie ein Mausklick. */
     public void simulateClickForTest(int x, int y) { handleClick(x, y); }
