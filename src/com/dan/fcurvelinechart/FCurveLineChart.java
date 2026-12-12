@@ -190,6 +190,16 @@ public class FCurveLineChart extends JPanel {
         repaint();
     }
 
+    /**
+     * Beendet das Einfahren sofort: Die Kurven stehen in voller Hoehe. Gedacht
+     * fuer den Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        revealProgress = 1.0;
+        phase = Phase.IDLE;
+        repaint();
+    }
+
     private void onModelChanged() {
         startReveal();
     }
@@ -331,6 +341,8 @@ public class FCurveLineChart extends JPanel {
     // =====================================================================
 
     private Rectangle2D currentPlotRect; // fuer Hit-Tests
+    private double axisBase;             // unteres Ende der Werteachse (0 oder darunter)
+    private double zeroY;                // Bildhoehe der Nulllinie
 
     @Override
     protected void paintComponent(Graphics g) {
@@ -372,16 +384,14 @@ public class FCurveLineChart extends JPanel {
             currentPlotRect = plot;
 
             // ---- Achsen-Skala ----
-            double globalMax = globalMaxValue();
-            NiceScale scale = new NiceScale(0, globalMax <= 0 ? 1 : globalMax);
-            scale.setMaxTicks(Math.max(2, gridLineCount));
-            double axisRange = scale.getTickSpacing() * scale.getMaxTicks();
-            if (axisRange <= 0) {
-                axisRange = 1;
-            }
+            double[] axis = axis();
+            axisBase = axis[0];
+            double axisRange = axis[1] * axis[2];
+            // die Nulllinie: Von ihr aus wachsen die Kurven, nach oben wie nach unten
+            zeroY = plot.getY() + plot.getHeight() + (axisBase / axisRange) * plot.getHeight();
 
             if (showGrid) {
-                drawGrid(g2, fm, plot, scale, axisRange);
+                drawGrid(g2, fm, plot, axis);
             }
             drawCategoryLabels(g2, fm, plot);
 
@@ -437,9 +447,9 @@ public class FCurveLineChart extends JPanel {
         g2.setClip(null);
     }
 
-    private void drawGrid(Graphics2D g2, FontMetrics fm, Rectangle2D plot,
-                          NiceScale scale, double axisRange) {
-        int ticks = scale.getMaxTicks();
+    private void drawGrid(Graphics2D g2, FontMetrics fm, Rectangle2D plot, double[] axis) {
+        int ticks = (int) axis[2];
+        double axisRange = axis[1] * axis[2];
         double bottom = plot.getY() + plot.getHeight();
         g2.setStroke(new BasicStroke(1f));
         for (int i = 0; i <= ticks; i++) {
@@ -448,7 +458,15 @@ public class FCurveLineChart extends JPanel {
             g2.setColor(gridColor);
             g2.drawLine((int) plot.getX(), y, (int) (plot.getX() + plot.getWidth()), y);
             // Wert-Beschriftung links
-            double value = scale.getNiceMin() + frac * axisRange;
+            double value = axis[0] + i * axis[1];
+            if (Math.abs(value) < axis[1] * 1e-9) {
+                value = 0;
+                if (axis[0] < 0) {
+                    // unter null gibt es Werte: die Nulllinie hervorheben
+                    g2.setColor(withAlpha(glassRimColor, 150));
+                    g2.drawLine((int) plot.getX(), y, (int) (plot.getX() + plot.getWidth()), y);
+                }
+            }
             String text = format.format(value);
             g2.setColor(axisTextColor);
             int tw = fm.stringWidth(text);
@@ -519,7 +537,7 @@ public class FCurveLineChart extends JPanel {
             }
             double[] vals = cs.getValues();
             double v = (selectedCategory < vals.length) ? vals[selectedCategory] : 0;
-            double y = bottom - (v / axisRange) * plot.getHeight() * revealProgress;
+            double y = zeroY - (v / axisRange) * plot.getHeight() * revealProgress;
             Color cc = cs.getColorStart();
             g2.setColor(withAlpha(cc, 70));
             g2.fill(new Ellipse2D.Double(gx - 10, y - 10, 20, 20));
@@ -561,7 +579,7 @@ public class FCurveLineChart extends JPanel {
         if (cs.isFillArea()) {
             SplinePoint f = list.get(0);
             SplinePoint l = list.get(list.size() - 1);
-            double base = plot.getY() + plot.getHeight();
+            double base = zeroY;
             Path2D.Double area = new Path2D.Double(path);
             area.lineTo(l.x, base);
             area.lineTo(f.x, base);
@@ -587,7 +605,7 @@ public class FCurveLineChart extends JPanel {
         for (int i = 0; i < n; i++) {
             double v = (i < values.length) ? values[i] : 0;
             double x = plot.getX() + perX * i + perX / 2.0;
-            double y = bottom - (v / axisRange) * plot.getHeight() * heightScale;
+            double y = zeroY - (v / axisRange) * plot.getHeight() * heightScale;
             points[i + 1] = new SplinePoint(x, y);
         }
         points[0] = points[1].copy();
@@ -623,7 +641,7 @@ public class FCurveLineChart extends JPanel {
             }
             double[] vals = cs.getValues();
             double v = (hoverIndex < vals.length) ? vals[hoverIndex] : 0;
-            double y = bottom - (v / axisRange) * plot.getHeight() * revealProgress;
+            double y = zeroY - (v / axisRange) * plot.getHeight() * revealProgress;
             if (showDots) {
                 Color cc = cs.getColorStart();
                 g2.setColor(withAlpha(cc, (int) (60 * a)));
@@ -780,19 +798,48 @@ public class FCurveLineChart extends JPanel {
     }
 
     private int measureValueLabelWidth(Graphics2D g2, FontMetrics fm) {
-        double globalMax = globalMaxValue();
-        NiceScale scale = new NiceScale(0, globalMax <= 0 ? 1 : globalMax);
-        scale.setMaxTicks(Math.max(2, gridLineCount));
-        double axisRange = scale.getTickSpacing() * scale.getMaxTicks();
+        double[] axis = axis();
         int width = 0;
-        for (int i = 0; i <= scale.getMaxTicks(); i++) {
-            double value = scale.getNiceMin() + ((double) i / scale.getMaxTicks()) * axisRange;
+        for (int i = 0; i <= (int) axis[2]; i++) {
+            double value = axis[0] + i * axis[1];
             int tw = fm.stringWidth(format.format(value));
             if (tw > width) {
                 width = tw;
             }
         }
         return width;
+    }
+
+    /**
+     * Die Werteachse: {Anfang, Schritt, Zahl der Schritte}. Ohne negative
+     * Werte beginnt sie bei null wie bisher; mit negativen reicht sie in
+     * runden Schritten so weit unter null wie nötig.
+     */
+    private double[] axis() {
+        double max = globalMaxValue();
+        double min = 0;
+        if (model != null) {
+            for (FCurveSeries s : model.getSeriesList()) {
+                if (!s.isVisible()) {
+                    continue;
+                }
+                for (double v : s.getValues()) {
+                    if (v < min) {
+                        min = v;
+                    }
+                }
+            }
+        }
+        NiceScale scale = new NiceScale(min, max <= min ? min + 1 : max);
+        scale.setMaxTicks(Math.max(2, gridLineCount));
+        double step = scale.getTickSpacing();
+        if (step <= 0) {
+            step = 1;
+        }
+        double base = min < 0 ? Math.floor(min / step) * step : 0;
+        int needed = (int) Math.ceil((Math.max(max, 0) - base) / step - 1e-9);
+        int ticks = min < 0 ? Math.max(1, needed) : Math.max(scale.getMaxTicks(), needed);
+        return new double[] {base, step, ticks};
     }
 
     private double globalMaxValue() {
@@ -879,6 +926,20 @@ public class FCurveLineChart extends JPanel {
         double perX = plot.getWidth() / n;
         return new java.awt.Point((int) (plot.getX() + perX * index + perX / 2.0),
                 (int) (plot.getY() + plot.getHeight() / 2.0));
+    }
+
+    /**
+     * Bildhoehe der Nulllinie aus der letzten Zeichnung oder -1, solange noch
+     * nichts gezeichnet ist. Ohne negative Werte ist sie der untere Rand der
+     * Zeichenflaeche.
+     */
+    public int getZeroLineY() {
+        return currentPlotRect == null ? -1 : (int) Math.round(zeroY);
+    }
+
+    /** Unteres Ende der Werteachse aus der letzten Zeichnung: 0 oder, bei negativen Werten, darunter. */
+    public double getAxisMinimum() {
+        return axisBase;
     }
 
     /** Test-Hook: derselbe Weg wie ein Mausklick. */

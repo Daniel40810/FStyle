@@ -118,6 +118,17 @@ public class FPieChart extends JPanel {
         }
     }
 
+    /**
+     * Beendet das Einfahren sofort: Alle Segmente stehen ganz da. Gedacht für
+     * den Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        if (displayFill == null) return;
+        for (int i = 0; i < displayFill.length; i++) { displayFill[i] = 1f; targetFill[i] = 1f; }
+        animSeq = displayFill.length;
+        repaint();
+    }
+
     private void triggerNext() {
         if (displayFill == null || animSeq >= displayFill.length) return;
         targetFill[animSeq] = 1f + overshootFactor;

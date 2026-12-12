@@ -50,6 +50,13 @@ public class FBarChart extends JPanel {
      * Balken dauert das lange; ein Wert um 40 lässt sie als Welle einfahren.
      */
     public int    staggerMillis     = 0;
+    /**
+     * {@code false} (Vorgabe): Die Achse endet beim größten Wert des Models.
+     * {@code true}: Sie endet auf einer runden Zahl etwas darüber, mit runden
+     * Teilstrichen; über dem höchsten Balken bleibt Platz für seine Zahl.
+     * Negative Werte zeichnet das Diagramm in beiden Fällen unter der Nulllinie.
+     */
+    public boolean niceAxis         = false;
     public int    scrollStepPx      = 40;
     public int    yGridLines        = 5;
     public int    leftMargin        = 52;
@@ -92,6 +99,12 @@ public class FBarChart extends JPanel {
     // Spalten der Kategorien aus der letzten Zeichnung: Klicks neben die Balken treffen die Kategorie
     private final List<Rectangle> categoryBoxes = new ArrayList<>();
     private final List<FBarChartListener> listeners = new ArrayList<>();
+
+    // Werteachse der laufenden Zeichnung: Anfang (0 oder darunter), Ende, Zahl der Teilstriche
+    private int lastZeroY = -1;
+    private double axisMin = 0;
+    private double axisMax = 1;
+    private int    axisLines = 5;
 
     // ── Constructor ──────────────────────────────────────────────────────────
     public FBarChart() {
@@ -157,6 +170,22 @@ public class FBarChart extends JPanel {
                     displayFill[d][c] = 1f;
                 }
         }
+    }
+
+    /**
+     * Beendet das Einfahren sofort: Alle Balken stehen in voller Höhe. Gedacht
+     * für den Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        if (model == null || displayFill == null) return;
+        for (int d = 0; d < displayFill.length; d++)
+            for (int c = 0; c < displayFill[d].length; c++) {
+                targetFill[d][c]  = 1f;
+                displayFill[d][c] = 1f;
+            }
+        animSeqDs  = displayFill.length;   // die Reihenfolge ist durch
+        animSeqCat = 0;
+        repaint();
     }
 
     private void triggerNextBar() {
@@ -269,6 +298,7 @@ public class FBarChart extends JPanel {
         int chartW = W - leftMargin - rightMargin;
         int chartH = H - topMargin - bottomMargin;
 
+        computeAxis();
         paintGrid(g2, chartX, chartY, chartW, chartH);
         paintBars(g2, chartX, chartY, chartW, chartH);
         paintAxes(g2, chartX, chartY, chartW, chartH);
@@ -280,17 +310,60 @@ public class FBarChart extends JPanel {
         g2.dispose();
     }
 
+    /**
+     * Legt die Werteachse fest. Sie beginnt bei null; gibt es negative Werte,
+     * reicht sie bis zum kleinsten hinunter und die Balken wachsen von der
+     * Nulllinie aus nach oben und nach unten.
+     */
+    private void computeAxis() {
+        double min = 0, max = 0;
+        for (FBarChartDataset ds : model.getDatasets()) {
+            for (int i = 0; i < ds.getValueCount(); i++) {
+                min = Math.min(min, ds.getValue(i));
+                max = Math.max(max, ds.getValue(i));
+            }
+        }
+        int lines = Math.max(1, yGridLines);
+        if (!niceAxis) {
+            axisMin = min;
+            axisMax = Math.max(model.getMaxValue(), min + 1e-9);
+            if (min < 0 && max <= 0) axisMax = 0;   // nur negative Werte: Die Achse endet an der Nulllinie
+            axisLines = lines;
+            return;
+        }
+        double span = (max - min) * 1.06;
+        if (!(span > 0)) span = 1;
+        double raw = span / lines;
+        double pow = Math.pow(10, Math.floor(Math.log10(raw)));
+        double f = raw / pow;
+        double[] nice = {1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10};
+        double step = 10 * pow;
+        for (double c : nice) { if (f <= c) { step = c * pow; break; } }
+        // unter null so viele Schritte wie nötig, darüber der Rest; reicht das nicht, kommen Schritte dazu
+        int below = min < 0 ? (int) Math.ceil(-min / step - 1e-9) : 0;
+        int above = Math.max(max > 0 ? (int) Math.ceil(max * 1.04 / step - 1e-9) : 0, lines - below);
+        if (max <= 0) above = min < 0 ? 0 : lines;
+        axisMin = -below * step;
+        axisMax = above * step;
+        axisLines = Math.max(1, below + above);
+    }
+
+    /** Bildhöhe eines Werts auf der Achse der laufenden Zeichnung. */
+    private double valueY(double v, int cy, int ch) {
+        return cy + ch * (axisMax - v) / (axisMax - axisMin);
+    }
+
     private void paintGrid(Graphics2D g2, int cx, int cy, int cw, int ch) {
         if (!showGrid) return;
-        double maxVal = model.getMaxValue();
         g2.setColor(gridColor);
         g2.setStroke(new BasicStroke(0.7f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL,
                 0, new float[]{4, 4}, 0));
-        for (int i = 0; i <= yGridLines; i++) {
-            int gy = cy + ch - (int)(ch * i / (double) yGridLines);
+        for (int i = 0; i <= axisLines; i++) {
+            int gy = cy + ch - (int)(ch * i / (double) axisLines);
             g2.drawLine(cx, gy, cx + cw, gy);
             // Y axis label
-            double labelVal = maxVal * i / yGridLines;
+            double labelVal = axisMin + (axisMax - axisMin) * i / axisLines;
+            if (Math.abs(labelVal) < (axisMax - axisMin) * 1e-9) labelVal = 0;
             String lbl = formatValue(labelVal);
             g2.setFont(axisFont);
             g2.setColor(labelColor);
@@ -308,7 +381,8 @@ public class FBarChart extends JPanel {
         int dsCount  = datasets.size();
         if (catCount == 0 || dsCount == 0) return;
 
-        double maxVal = model.getMaxValue();
+        int zeroY     = (int) Math.round(valueY(0, cy, ch));
+        lastZeroY     = zeroY;
         float catW    = cw / (float) catCount;
         float groupW  = catW * (1f - groupSpacing);
         float barW    = (groupW - barSpacing * (dsCount - 1)) / dsCount;
@@ -341,15 +415,21 @@ public class FBarChart extends JPanel {
             g2.drawString(catLabel, lx, cy + ch + fm.getAscent() + 4);
 
             g2.setComposite(selected >= 0 && !isSelected ? faded : solid);
+            // die Zahlen kommen nach allen Balken der Kategorie, damit kein Nachbar sie überdeckt
+            String[] labelText = new String[dsCount];
+            int[] labelX = new int[dsCount];
+            int[] labelY = new int[dsCount];
+            boolean[] labelInside = new boolean[dsCount];
             for (int d = 0; d < dsCount; d++) {
                 FBarChartDataset ds = datasets.get(d);
                 float fill = (displayFill != null && d < displayFill.length && c < displayFill[d].length)
                         ? Math.min(displayFill[d][c], 1.0f) : 1f;
 
                 double rawVal = ds.getValue(c);
-                int barH  = (int)(ch * (rawVal / maxVal) * fill);
+                boolean down = rawVal < 0;
+                int barH  = (int)(ch * (Math.abs(rawVal) / (axisMax - axisMin)) * fill);
                 int barX  = (int)(groupX + d * (barW + barSpacing));
-                int barY  = cy + ch - barH;
+                int barY  = down ? zeroY : zeroY - barH;   // negative Balken hängen unter der Nulllinie
                 int arc   = Math.max(2, (int)(barW * barArcRatio));
 
                 if (barH < 2) continue;
@@ -363,22 +443,36 @@ public class FBarChart extends JPanel {
                     String vLabel = formatValue(rawVal);
                     FontMetrics vfm = g2.getFontMetrics();
                     int vlx = barX + ((int)barW - vfm.stringWidth(vLabel)) / 2;
-                    int outsideY = barY - 3;
-                    boolean fitsOutside = outsideY - vfm.getHeight() >= cy;
+                    int outsideY = down ? barY + barH + vfm.getAscent() + 2 : barY - 3;
+                    boolean fitsOutside = down ? outsideY <= cy + ch : outsideY - vfm.getHeight() >= cy;
                     if (fitsOutside) {
-                        // Außen oberhalb – normale Textfarbe
-                        g2.setColor(valueLabelColor);
-                        g2.drawString(vLabel, vlx, outsideY);
+                        // Außen: über dem Balken, bei negativen Werten darunter
+                        labelText[d] = vLabel;
+                        labelX[d] = vlx;
+                        labelY[d] = outsideY;
                     } else if (barH >= vfm.getHeight() + 6) {
-                        // Innen oben – weißlich damit auf dem Balken lesbar
-                        g2.setColor(new Color(255, 255, 255, 210));
-                        g2.drawString(vLabel, vlx, barY + vfm.getAscent() + 4);
+                        // Innen am Ende des Balkens – weißlich, damit auf dem Balken lesbar
+                        labelText[d] = vLabel;
+                        labelX[d] = vlx;
+                        labelY[d] = down ? barY + barH - 5 : barY + vfm.getAscent() + 4;
+                        labelInside[d] = true;
                     }
                     // Wenn Balken zu klein und kein Platz außen: kein Label (kein Abschneiden)
                 }
 
                 // Hit box (screen coords)
                 hitBoxes.add(new BarHit(new Rectangle(barX, barY, (int)barW, barH), d, c));
+            }
+            g2.setFont(valueFont);
+            for (int d = 0; d < dsCount; d++) {
+                if (labelText[d] == null) continue;
+                if (!labelInside[d]) {
+                    // ein dunkler Saum hält die Zahl lesbar, wo sie in den Nachbarbalken ragt
+                    g2.setColor(new Color(0, 0, 0, 150));
+                    g2.drawString(labelText[d], labelX[d] + 1, labelY[d] + 1);
+                }
+                g2.setColor(labelInside[d] ? new Color(255, 255, 255, 210) : valueLabelColor);
+                g2.drawString(labelText[d], labelX[d], labelY[d]);
             }
             g2.setComposite(solid);
         }
@@ -443,7 +537,13 @@ public class FBarChart extends JPanel {
         g2.setColor(axisColor);
         g2.setStroke(new BasicStroke(1.2f));
         g2.drawLine(cx, cy, cx, cy + ch);           // Y axis
-        g2.drawLine(cx, cy + ch, cx + cw, cy + ch); // X axis
+        int zeroY = (int) Math.round(valueY(0, cy, ch));
+        g2.drawLine(cx, zeroY, cx + cw, zeroY);     // X axis: die Nulllinie
+        if (zeroY < cy + ch - 1) {
+            // unter null gibt es Werte: der untere Rand als feine Linie
+            g2.setColor(new Color(axisColor.getRed(), axisColor.getGreen(), axisColor.getBlue(), axisColor.getAlpha() / 3));
+            g2.drawLine(cx, cy + ch, cx + cw, cy + ch);
+        }
     }
 
     private void paintScrollIndicator(Graphics2D g2, int cx, int iy, int cw) {
@@ -529,6 +629,19 @@ public class FBarChart extends JPanel {
                 ? new Rectangle(categoryBoxes.get(categoryIndex)) : null;
     }
 
+    /**
+     * Bildhöhe der Nulllinie aus der letzten Zeichnung oder -1, solange noch
+     * nichts gezeichnet ist. Ohne negative Werte ist sie der untere Rand der
+     * Zeichenfläche.
+     */
+    public int getZeroLineY() { return lastZeroY; }
+
+    /** Unteres Ende der Werteachse aus der letzten Zeichnung: 0 oder, bei negativen Werten, darunter. */
+    public double getAxisMinimum() { return axisMin; }
+
+    /** Oberes Ende der Werteachse aus der letzten Zeichnung. */
+    public double getAxisMaximum() { return axisMax; }
+
     /** Test-Hook: derselbe Weg wie ein Mausklick. */
     public void simulateClickForTest(int x, int y) { handleClick(x, y); }
 
@@ -580,6 +693,9 @@ public class FBarChart extends JPanel {
 
     public float  getOvershootFactor()         { return overshootFactor; }
     public void   setOvershootFactor(float v)  { overshootFactor = Math.max(0f, Math.min(0.3f, v)); }
+
+    public boolean isNiceAxis()                { return niceAxis; }
+    public void    setNiceAxis(boolean b)      { niceAxis = b; repaint(); }
 
     public int    getStaggerMillis()           { return staggerMillis; }
     public void   setStaggerMillis(int ms)     { staggerMillis = Math.max(0, ms); }
