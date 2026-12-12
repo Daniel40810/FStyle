@@ -17,6 +17,8 @@ import java.util.List;
  *  - FScrollBar bei Overflow
  *  - Farbige Glas-Legende (FBarChartLegend)
  *  - setModel() für Datensatz-Wechsel (z.B. via FComboBox)
+ *  - Auswahl einer Kategorie per Klick oder {@link #setSelectedCategory(int)};
+ *    Klicks meldet ein {@link FBarChartListener}
  *
  * Verwendung:
  *   FBarChart chart = new FBarChart();
@@ -42,12 +44,22 @@ public class FBarChart extends JPanel {
     public boolean animated         = true;
     public float  animationSpeed    = 0.08f;   // Easing 0.01..0.3
     public float  overshootFactor   = 0.12f;
+    /**
+     * Abstand in Millisekunden, in dem die Balken nacheinander losfahren. 0 (Vorgabe):
+     * streng der Reihe nach, jeder Balken wartet, bis sein Vorgänger steht. Bei vielen
+     * Balken dauert das lange; ein Wert um 40 lässt sie als Welle einfahren.
+     */
+    public int    staggerMillis     = 0;
     public int    scrollStepPx      = 40;
     public int    yGridLines        = 5;
     public int    leftMargin        = 52;
     public int    rightMargin       = 12;
     public int    topMargin         = 20;
     public int    bottomMargin      = 36;
+    /** Farbe des Lichtbands hinter der gewählten Kategorie. */
+    public Color  selectionColor    = new Color(140, 200, 255);
+    /** Deckkraft der nicht gewählten Balken, solange eine Kategorie gewählt ist (0..1). */
+    public float  unselectedAlpha   = 0.55f;
 
     // ── Internal state ───────────────────────────────────────────────────────
     private FBarChartModel model;
@@ -58,6 +70,7 @@ public class FBarChart extends JPanel {
     private boolean    inOvershoot   = false;
     private int        animSeqDs     = 0;   // which dataset is currently animating
     private int        animSeqCat    = 0;   // which category within that dataset
+    private int        staggerElapsed = 0;  // ms seit dem letzten Start eines Balkens (nur mit staggerMillis)
 
     private Timer      animTimer;
     private final FBarChartPopup popup = new FBarChartPopup();
@@ -74,6 +87,12 @@ public class FBarChart extends JPanel {
         BarHit(Rectangle r, int d, int c) { rect=r; dsIndex=d; catIndex=c; }
     }
 
+    // Auswahl: Index der gewählten Kategorie, -1 = keine
+    private int selectedCategory = -1;
+    // Spalten der Kategorien aus der letzten Zeichnung: Klicks neben die Balken treffen die Kategorie
+    private final List<Rectangle> categoryBoxes = new ArrayList<>();
+    private final List<FBarChartListener> listeners = new ArrayList<>();
+
     // ── Constructor ──────────────────────────────────────────────────────────
     public FBarChart() {
         setOpaque(true);
@@ -84,6 +103,7 @@ public class FBarChart extends JPanel {
         MouseAdapter ma = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e)  { handleHover(e.getX(), e.getY()); }
             @Override public void mouseExited(MouseEvent e) { popup.hide(); repaint(); }
+            @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
             @Override public void mouseWheelMoved(MouseWheelEvent e) {
                 scrollOffsetX -= (int)(e.getPreciseWheelRotation() * scrollStepPx);
                 clampScroll();
@@ -110,6 +130,9 @@ public class FBarChart extends JPanel {
     public void setModel(FBarChartModel model) {
         this.model = model;
         scrollOffsetX = 0;
+        selectedCategory = -1;
+        hitBoxes.clear();
+        categoryBoxes.clear();
         rebuildAnimArrays();
         repaint();
     }
@@ -123,6 +146,7 @@ public class FBarChart extends JPanel {
         // all bars start at 0, animate sequentially
         animSeqDs  = 0;
         animSeqCat = 0;
+        staggerElapsed = 0;
         if (animated) {
             // targets start at 0 – sequential trigger sets them
             triggerNextBar();
@@ -151,6 +175,18 @@ public class FBarChart extends JPanel {
         int catCount = model.getCategoryNames().length;
         boolean changed = false;
 
+        // Welle: der nächste Balken fährt nach staggerMillis los, ohne auf den Vorgänger zu warten
+        if (staggerMillis > 0 && animSeqDs < dsCount) {
+            staggerElapsed += 16;
+            while (staggerElapsed >= staggerMillis && animSeqDs < dsCount) {
+                staggerElapsed -= staggerMillis;
+                animSeqCat++;
+                if (animSeqCat >= catCount) { animSeqCat = 0; animSeqDs++; }
+                triggerNextBar();
+                changed = true;
+            }
+        }
+
         // Advance all bars that have been triggered (target > 0)
         for (int d = 0; d < dsCount; d++) {
             for (int c = 0; c < catCount; c++) {
@@ -166,7 +202,7 @@ public class FBarChart extends JPanel {
                     targetFill[d][c] = 1.0f;  // settle phase
                 }
                 // When settled bar is done → trigger next bar in sequence
-                boolean isCurrentSeq = (d == animSeqDs && c == animSeqCat);
+                boolean isCurrentSeq = staggerMillis <= 0 && (d == animSeqDs && c == animSeqCat);
                 if (isCurrentSeq && Math.abs(next - 1.0f) < 0.005f && targetFill[d][c] == 1.0f) {
                     displayFill[d][c] = 1.0f;
                     // advance sequence
@@ -278,22 +314,33 @@ public class FBarChart extends JPanel {
         float barW    = (groupW - barSpacing * (dsCount - 1)) / dsCount;
 
         hitBoxes.clear();
+        categoryBoxes.clear();
+        int selected = selectedCategory < catCount ? selectedCategory : -1;
 
         // Clip to chart area (hide scrolled content)
         Shape oldClip = g2.getClip();
         g2.setClip(cx, cy, cw, ch + bottomMargin);
+        Composite solid = g2.getComposite();
+        Composite faded = AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
+                Math.max(0.05f, Math.min(1f, unselectedAlpha)));
 
         for (int c = 0; c < catCount; c++) {
             float groupX = cx + c * catW + catW * groupSpacing / 2f - scrollOffsetX;
+            int bandX = (int)(cx + c * catW - scrollOffsetX);
+            int bandW = Math.max(1, (int)(cx + (c + 1) * catW - scrollOffsetX) - bandX);
+            categoryBoxes.add(new Rectangle(bandX, cy, bandW, ch + bottomMargin));
+            boolean isSelected = c == selected;
+            if (isSelected) paintSelectionBand(g2, bandX, cy, bandW, ch);
 
-            // Category label
-            g2.setFont(axisFont);
-            g2.setColor(labelColor);
+            // Category label: gekürzt, damit Nachbarn sich nicht überschreiben
+            g2.setFont(isSelected ? axisFont.deriveFont(Font.BOLD) : axisFont);
+            g2.setColor(isSelected ? valueLabelColor : labelColor);
             FontMetrics fm = g2.getFontMetrics();
-            String catLabel = cats[c];
-            int lx = (int)(groupX + groupW / 2) - fm.stringWidth(catLabel) / 2;
+            String catLabel = fitLabel(cats[c], fm, bandW - 4);
+            int lx = bandX + (bandW - fm.stringWidth(catLabel)) / 2;
             g2.drawString(catLabel, lx, cy + ch + fm.getAscent() + 4);
 
+            g2.setComposite(selected >= 0 && !isSelected ? faded : solid);
             for (int d = 0; d < dsCount; d++) {
                 FBarChartDataset ds = datasets.get(d);
                 float fill = (displayFill != null && d < displayFill.length && c < displayFill[d].length)
@@ -310,7 +357,8 @@ public class FBarChart extends JPanel {
                 paintSingleBar(g2, barX, barY, (int)barW, barH, arc, ds.getColor());
 
                 // Value label – outside (above bar) wenn Platz da, sonst innen oben
-                if (showValues && fill >= 0.95f) {
+                // die gewählte Kategorie zeigt ihre Werte auch dann, wenn showValues aus ist
+                if ((showValues || isSelected) && fill >= 0.95f) {
                     g2.setFont(valueFont);
                     String vLabel = formatValue(rawVal);
                     FontMetrics vfm = g2.getFontMetrics();
@@ -332,9 +380,35 @@ public class FBarChart extends JPanel {
                 // Hit box (screen coords)
                 hitBoxes.add(new BarHit(new Rectangle(barX, barY, (int)barW, barH), d, c));
             }
+            g2.setComposite(solid);
         }
 
         g2.setClip(oldClip);
+    }
+
+    /** Lichtband hinter der gewählten Kategorie: unten kräftig, nach oben auslaufend. */
+    private void paintSelectionBand(Graphics2D g2, int bx, int by, int bw, int bh) {
+        Color c = selectionColor;
+        g2.setPaint(new GradientPaint(bx, by, new Color(c.getRed(), c.getGreen(), c.getBlue(), 6),
+                bx, by + bh, new Color(c.getRed(), c.getGreen(), c.getBlue(), 58)));
+        g2.fillRect(bx, by, bw, bh);
+        g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 70));
+        g2.setStroke(new BasicStroke(1f));
+        g2.drawLine(bx, by, bx, by + bh);
+        g2.drawLine(bx + bw - 1, by, bx + bw - 1, by + bh);
+        g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 220));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawLine(bx + 1, by + bh, bx + bw - 2, by + bh);
+        g2.setStroke(new BasicStroke(1f));
+    }
+
+    /** Kürzt eine Beschriftung mit Auslassungszeichen auf die verfügbare Breite. */
+    private static String fitLabel(String text, FontMetrics fm, int maxWidth) {
+        String t = text == null ? "" : text;
+        if (maxWidth <= 0 || fm.stringWidth(t) <= maxWidth) return maxWidth <= 0 ? "" : t;
+        int n = t.length();
+        while (n > 1 && fm.stringWidth(t.substring(0, n) + "\u2026") > maxWidth) n--;
+        return fm.stringWidth(t.substring(0, n) + "\u2026") <= maxWidth ? t.substring(0, n) + "\u2026" : "";
     }
 
     private void paintSingleBar(Graphics2D g2, int bx, int by, int bw, int bh, int arc,
@@ -402,6 +476,62 @@ public class FBarChart extends JPanel {
         repaint();
     }
 
+    // ── Auswahl ──────────────────────────────────────────────────────────────
+    private void handleClick(int mx, int my) {
+        if (model == null) return;
+        int ds = -1, cat = -1;
+        for (BarHit hit : hitBoxes) {
+            if (hit.rect.contains(mx, my)) { ds = hit.dsIndex; cat = hit.catIndex; break; }
+        }
+        if (cat < 0) {
+            for (int i = 0; i < categoryBoxes.size(); i++) {
+                if (categoryBoxes.get(i).contains(mx, my)) { cat = i; break; }
+            }
+        }
+        selectedCategory = cat;   // ein Klick ins Leere hebt die Auswahl auf
+        repaint();
+        for (FBarChartListener l : new ArrayList<>(listeners)) {
+            l.barSelected(this, ds, cat);
+        }
+    }
+
+    /** Index der gewählten Kategorie oder -1. */
+    public int getSelectedCategory() { return selectedCategory; }
+
+    /**
+     * Wählt eine Kategorie; -1 hebt die Auswahl auf. Die Zuhörer erfahren davon
+     * nichts: Sie hören nur auf Klicks, damit sich gekoppelte Ansichten nicht
+     * gegenseitig aufschaukeln.
+     */
+    public void setSelectedCategory(int index) {
+        int n = model == null ? 0 : model.getCategoryNames().length;
+        int next = index >= 0 && index < n ? index : -1;
+        if (next != selectedCategory) {
+            selectedCategory = next;
+            repaint();
+        }
+    }
+
+    public void addFBarChartListener(FBarChartListener l) {
+        if (l != null && !listeners.contains(l)) listeners.add(l);
+    }
+
+    public void removeFBarChartListener(FBarChartListener l) {
+        listeners.remove(l);
+    }
+
+    /**
+     * Fläche einer Kategorie-Spalte aus der letzten Zeichnung (Balken samt
+     * Beschriftung) oder {@code null}, solange noch nichts gezeichnet ist.
+     */
+    public Rectangle getCategoryBounds(int categoryIndex) {
+        return categoryIndex >= 0 && categoryIndex < categoryBoxes.size()
+                ? new Rectangle(categoryBoxes.get(categoryIndex)) : null;
+    }
+
+    /** Test-Hook: derselbe Weg wie ein Mausklick. */
+    public void simulateClickForTest(int x, int y) { handleClick(x, y); }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
     private static Color blend(Color a, Color b, float t) {
         int r = (int)(a.getRed()   + (b.getRed()   - a.getRed())   * t);
@@ -450,6 +580,18 @@ public class FBarChart extends JPanel {
 
     public float  getOvershootFactor()         { return overshootFactor; }
     public void   setOvershootFactor(float v)  { overshootFactor = Math.max(0f, Math.min(0.3f, v)); }
+
+    public int    getStaggerMillis()           { return staggerMillis; }
+    public void   setStaggerMillis(int ms)     { staggerMillis = Math.max(0, ms); }
+
+    public Color  getSelectionColor()          { return selectionColor; }
+    public void   setSelectionColor(Color c)   { if (c != null) { selectionColor = c; repaint(); } }
+
+    public Color  getAxisColor()               { return axisColor; }
+    public void   setAxisColor(Color c)        { axisColor = c; repaint(); }
+
+    public Color  getValueLabelColor()         { return valueLabelColor; }
+    public void   setValueLabelColor(Color c)  { valueLabelColor = c; repaint(); }
 
     /** Farb-Schema propagieren (analog zu FTree). */
     public void setColorScheme(Color top, Color bottom) {

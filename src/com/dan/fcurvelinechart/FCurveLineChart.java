@@ -35,6 +35,11 @@ import javax.swing.event.ChangeListener;
  * Glas-Legende und Glas-Tooltip beim Ueberfahren. Die Kurven fahren beim Laden
  * mit Overshoot-Easing ein (ein einzelner 16&nbsp;ms-{@link Timer}).</p>
  *
+ * <p>Ein Klick in die Zeichenflaeche waehlt eine Kategorie: eine stehende
+ * Markierung mit Punkten auf jeder sichtbaren Kurve. Klicks meldet ein
+ * {@link FCurveLineChartListener}; {@link #setSelectedCategory(int)} setzt die
+ * Auswahl von aussen.</p>
+ *
  * <p>Daten kommen ausschliesslich ueber {@link #setModel(FCurveLineChartModel)}.
  * Fuer den Schnelleinstieg eignet sich {@link DefaultCurveLineChartModel}.</p>
  *
@@ -104,6 +109,10 @@ public class FCurveLineChart extends JPanel {
     private double displayHoverX = 0.0;
     private double targetHoverX = 0.0;
 
+    // Auswahl: Index der gewaehlten Kategorie, -1 = keine
+    private int selectedCategory = -1;
+    private final List<FCurveLineChartListener> listeners = new ArrayList<FCurveLineChartListener>();
+
     // Legenden-Trefferflaechen (pro Paint neu berechnet)
     private final List<Rectangle2D> legendBounds = new ArrayList<Rectangle2D>();
 
@@ -136,6 +145,11 @@ public class FCurveLineChart extends JPanel {
             public void mousePressed(MouseEvent e) {
                 handleLegendClick(e.getX(), e.getY());
             }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                handleClick(e.getX(), e.getY());
+            }
         };
         addMouseMotionListener(ma);
         addMouseListener(ma);
@@ -153,6 +167,7 @@ public class FCurveLineChart extends JPanel {
         if (this.model != null) {
             this.model.addChangeListener(modelListener);
         }
+        selectedCategory = -1;
         startReveal();
     }
 
@@ -268,6 +283,34 @@ public class FCurveLineChart extends JPanel {
         setHover(idx);
     }
 
+    private boolean onLegend(int mx, int my) {
+        for (int i = 0; i < legendBounds.size(); i++) {
+            if (legendBounds.get(i).contains(mx, my)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void handleClick(int mx, int my) {
+        if (model == null || onLegend(mx, my)) {
+            return;
+        }
+        Rectangle2D plot = currentPlotRect;
+        int n = categoryCount();
+        int idx = -1;   // ein Klick neben die Zeichenflaeche hebt die Auswahl auf
+        if (plot != null && n > 0 && mx >= plot.getX() && mx <= plot.getX() + plot.getWidth()
+                && my >= plot.getY() && my <= plot.getY() + plot.getHeight() + getFont().getSize() + 14) {
+            double perX = plot.getWidth() / n;
+            idx = Math.max(0, Math.min(n - 1, (int) ((mx - plot.getX()) / perX)));
+        }
+        selectedCategory = idx;
+        repaint();
+        for (FCurveLineChartListener l : new ArrayList<FCurveLineChartListener>(listeners)) {
+            l.categorySelected(this, idx);
+        }
+    }
+
     private void handleLegendClick(int mx, int my) {
         if (model == null || !showLegend) {
             return;
@@ -356,6 +399,7 @@ public class FCurveLineChart extends JPanel {
                     }
                     drawSeries(g2, plot, cs, n, axisRange, drawFraction, heightScale);
                 }
+                drawSelection(g2, plot, series, n, axisRange);
                 // Hover oben drauf
                 drawHover(g2, fm, plot, series, n, axisRange);
             }
@@ -423,15 +467,67 @@ public class FCurveLineChart extends JPanel {
         }
         double perX = plot.getWidth() / n;
         int y = (int) (plot.getY() + plot.getHeight()) + fm.getAscent() + 4;
-        g2.setColor(axisTextColor);
+        // Bei vielen Kategorien nur jede k-te beschriften, damit sich nichts ueberschreibt
+        int widest = 0;
         for (int i = 0; i < n; i++) {
+            String text = cats.get(i);
+            widest = Math.max(widest, text == null ? 0 : fm.stringWidth(text));
+        }
+        int step = Math.max(1, (int) Math.ceil((widest + 12) / Math.max(1.0, perX)));
+        int sel = selectedCategory < n ? selectedCategory : -1;
+        Font plain = g2.getFont();
+        for (int i = 0; i < n; i++) {
+            boolean isSelected = i == sel;
+            // die gewaehlte Kategorie steht immer da; ihre Nachbarn machen ihr Platz
+            if (!isSelected && (i % step != 0 || (sel >= 0 && Math.abs(i - sel) < step))) {
+                continue;
+            }
             String text = cats.get(i);
             if (text == null) {
                 text = "";
             }
+            g2.setFont(isSelected ? plain.deriveFont(Font.BOLD) : plain);
+            g2.setColor(isSelected ? textColor : axisTextColor);
             double cx = plot.getX() + perX * i + perX / 2.0;
-            int tw = fm.stringWidth(text);
-            g2.drawString(text, (int) (cx - tw / 2.0), y);
+            int tw = g2.getFontMetrics().stringWidth(text);
+            double left = Math.max(2, Math.min(getWidth() - tw - 2, cx - tw / 2.0));
+            g2.drawString(text, (int) left, y);
+        }
+        g2.setFont(plain);
+    }
+
+    /** Stehende Markierung der gewaehlten Kategorie: Linie und ein Punkt je sichtbarer Kurve. */
+    private void drawSelection(Graphics2D g2, Rectangle2D plot, List<FCurveSeries> series,
+                               int n, double axisRange) {
+        if (selectedCategory < 0 || selectedCategory >= n) {
+            return;
+        }
+        double perX = plot.getWidth() / n;
+        double gx = plot.getX() + perX * selectedCategory + perX / 2.0;
+        double bottom = plot.getY() + plot.getHeight();
+        double bandW = Math.max(6.0, Math.min(perX, 46.0));
+        g2.setPaint(new GradientPaint(0, (float) plot.getY(), withAlpha(glassRimColor, 0),
+                0, (float) bottom, withAlpha(glassRimColor, 46)));
+        g2.fill(new Rectangle2D.Double(gx - bandW / 2.0, plot.getY(), bandW, plot.getHeight()));
+        g2.setStroke(new BasicStroke(1.4f));
+        g2.setColor(withAlpha(glassRimColor, 190));
+        g2.drawLine((int) gx, (int) plot.getY(), (int) gx, (int) bottom);
+        for (int s = 0; s < series.size(); s++) {
+            FCurveSeries cs = series.get(s);
+            if (!cs.isVisible()) {
+                continue;
+            }
+            double[] vals = cs.getValues();
+            double v = (selectedCategory < vals.length) ? vals[selectedCategory] : 0;
+            double y = bottom - (v / axisRange) * plot.getHeight() * revealProgress;
+            Color cc = cs.getColorStart();
+            g2.setColor(withAlpha(cc, 70));
+            g2.fill(new Ellipse2D.Double(gx - 10, y - 10, 20, 20));
+            g2.setColor(panelColorBottom);
+            g2.fill(new Ellipse2D.Double(gx - 6, y - 6, 12, 12));
+            g2.setColor(cc);
+            g2.setStroke(new BasicStroke(2.2f));
+            g2.draw(new Ellipse2D.Double(gx - 6, y - 6, 12, 12));
         }
     }
 
@@ -736,6 +832,58 @@ public class FCurveLineChart extends JPanel {
             alpha = 255;
         }
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha);
+    }
+
+    // =====================================================================
+    //  Auswahl
+    // =====================================================================
+
+    /** Index der gewaehlten Kategorie oder -1. */
+    public int getSelectedCategory() {
+        return selectedCategory;
+    }
+
+    /**
+     * Waehlt eine Kategorie; -1 hebt die Auswahl auf. Die Zuhoerer erfahren
+     * davon nichts: Sie hoeren nur auf Klicks, damit sich gekoppelte Ansichten
+     * nicht gegenseitig aufschaukeln.
+     */
+    public void setSelectedCategory(int index) {
+        int next = (index >= 0 && index < categoryCount()) ? index : -1;
+        if (next != selectedCategory) {
+            selectedCategory = next;
+            repaint();
+        }
+    }
+
+    public void addFCurveLineChartListener(FCurveLineChartListener l) {
+        if (l != null && !listeners.contains(l)) {
+            listeners.add(l);
+        }
+    }
+
+    public void removeFCurveLineChartListener(FCurveLineChartListener l) {
+        listeners.remove(l);
+    }
+
+    /**
+     * Die Mitte einer Kategorie in der Zeichenflaeche (Stand der letzten
+     * Zeichnung) oder {@code null}, solange noch nichts gezeichnet ist.
+     */
+    public java.awt.Point getCategoryCenter(int index) {
+        Rectangle2D plot = currentPlotRect;
+        int n = categoryCount();
+        if (plot == null || index < 0 || index >= n) {
+            return null;
+        }
+        double perX = plot.getWidth() / n;
+        return new java.awt.Point((int) (plot.getX() + perX * index + perX / 2.0),
+                (int) (plot.getY() + plot.getHeight() / 2.0));
+    }
+
+    /** Test-Hook: derselbe Weg wie ein Mausklick. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
     }
 
     // =====================================================================
