@@ -24,4 +24,7 @@ public interface FTubeRackListener extends EventListener {
      * @param tube   Zugehöriges Model oder null
      */
     void tubeHovered(int index, FTubeModel tube);
+
+    /** Ein Klick neben die Gläser hat die Auswahl aufgehoben. */
+    default void selectionCleared() { }
 }

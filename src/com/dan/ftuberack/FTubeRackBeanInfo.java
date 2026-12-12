@@ -126,6 +126,8 @@ public class FTubeRackBeanInfo extends SimpleBeanInfo {
                 namedPD("foamEnabled",    "Schaumkrone aktiv"),
                 namedPD("tiltEnabled",    "Hover-Kippung aktiv"),
                 namedPD("labelVisible",   "Beschriftung anzeigen"),
+                namedPD("fitToSize",      "Gläser füllen die Komponente"),
+                namedPD("maxFitTubeWidth","Größte Rohrbreite beim Füllen (px)"),
                 namedPD("waveSamples",    "Wellensimulations-Punkte"),
                 namedPD("backgroundColor","Hintergrundfarbe"),
                 namedPD("rackColor",      "Ständer-Farbe"),

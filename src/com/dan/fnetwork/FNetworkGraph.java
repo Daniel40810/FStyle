@@ -261,17 +261,7 @@ public class FNetworkGraph extends JComponent implements FTheme.ThemeListener {
             @Override
             public void mouseReleased(MouseEvent e) {
                 if (!dragging) {
-                    FNetworkNode hit = findNodeAt(e.getPoint());
-                    if (hit != null) {
-                        FNetworkNode old = selectedNode;
-                        selectedNode = hit;
-                        pulseTime = 0;
-                        selectedPulse = 0f;
-                        ensureRunning();
-                        fireSelectionChanged(old, hit);
-                        fireNodeClicked(hit);
-                        repaint();
-                    }
+                    clickAt(e.getPoint());
                 }
                 dragging = false;
                 dragStart = null;
@@ -690,6 +680,25 @@ public class FNetworkGraph extends JComponent implements FTheme.ThemeListener {
 
     public FNetworkNode getSelectedNode() {
         return selectedNode;
+    }
+
+    private void clickAt(java.awt.Point p) {
+        FNetworkNode hit = findNodeAt(p);
+        if (hit != null) {
+            FNetworkNode old = selectedNode;
+            selectedNode = hit;
+            pulseTime = 0;
+            selectedPulse = 0f;
+            ensureRunning();
+            fireSelectionChanged(old, hit);
+            fireNodeClicked(hit);
+            repaint();
+        }
+    }
+
+    /** F&uuml;r Tests: ein Klick an dieser Stelle, wie mit der Maus (ohne Ziehen). */
+    public void simulateClickForTest(int x, int y) {
+        clickAt(new java.awt.Point(x, y));
     }
 
     public void selectNode(FNetworkNode node) {

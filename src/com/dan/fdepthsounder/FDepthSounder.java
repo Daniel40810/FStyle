@@ -144,6 +144,7 @@ public class FDepthSounder extends JComponent {
     private boolean showLabels = true;
     private boolean showTooltip = true;
     private boolean showHud = true;
+    private boolean hudShowsWorst = false;
     private boolean animated = true;
     private boolean interactive = true;
     private boolean autoOrbit = false;
@@ -497,6 +498,16 @@ public class FDepthSounder extends JComponent {
 
     public boolean isShowHud() { return showHud; }
 
+    /**
+     * Wovon die Anzeige unten spricht: {@code false} (Vorgabe) von der vordersten
+     * Spur; {@code true} von der gew&auml;hlten Spur, ohne Auswahl von der mit dem
+     * wenigsten freien Wasser. Das passt, wenn die Spuren nicht &auml;ltere Profile
+     * derselben Reihe sind, sondern verschiedene Reihen nebeneinander.
+     */
+    public boolean isHudShowsWorst() { return hudShowsWorst; }
+
+    public void setHudShowsWorst(boolean b) { this.hudShowsWorst = b; repaint(); }
+
     public void setShowHud(boolean b) { this.showHud = b; repaint(); }
 
     public boolean isAnimated() { return animated; }
@@ -542,6 +553,50 @@ public class FDepthSounder extends JComponent {
     public int getSelectedTrack() { return selTrack; }
 
     public int getSelectedSounding() { return selSounding; }
+
+    /**
+     * W&auml;hlt eine Lotung, ohne es den Zuh&ouml;rern zu melden. Mit
+     * {@code sounding = -1} gilt die ganze Spur als gew&auml;hlt; {@code track = -1}
+     * hebt die Auswahl auf.
+     */
+    public void setSelection(int track, int sounding) {
+        boolean okTrack = track >= 0 && track < model.getTrackCount();
+        boolean okSounding = okTrack && sounding >= 0 && sounding < model.getTrack(track).getSoundingCount();
+        this.selTrack = okTrack ? track : -1;
+        this.selSounding = okSounding ? sounding : -1;
+        repaint();
+    }
+
+    /**
+     * Wo eine Lotung nach dem letzten Bild auf dem Schirm steht (Mitte zwischen
+     * Grund und Spitze), in Komponenten-Koordinaten; {@code null}, wenn sie nicht
+     * im Bild ist oder noch nicht gerendert wurde.
+     */
+    public java.awt.Point getSoundingLocation(int track, int sounding) {
+        ScreenSounding ss = find(track, sounding);
+        if (ss == null) {
+            return null;
+        }
+        return new java.awt.Point(Math.round((ss.floorX + ss.topX) / 2f), Math.round((ss.floorY + ss.topY) / 2f));
+    }
+
+    /** F&uuml;r Tests: ein Klick an dieser Stelle, wie mit der Maus. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
+    }
+
+    private void handleClick(int x, int y) {
+        ScreenSounding ss = pick(x, y);
+        if (ss != null) {
+            selTrack = ss.track;
+            selSounding = ss.index;
+            fireSelected(ss.track, ss.index, ss.sounding);
+        } else {
+            selTrack = -1;
+            selSounding = -1;
+        }
+        repaint();
+    }
 
     public int getLastTriangleCount() { return lastTriangles; }
 
@@ -893,6 +948,9 @@ public class FDepthSounder extends JComponent {
             if (showWaterline) {
                 paintWaterline(g2, w, h);
             }
+            if (selTrack >= 0) {
+                paintSelection(g2);
+            }
             if (showScale) {
                 paintScale(g2, w, h);
             }
@@ -957,6 +1015,58 @@ public class FDepthSounder extends JComponent {
             } finally {
                 gg.dispose();
             }
+        }
+    }
+
+    /**
+     * Die Auswahl: eine einzelne Lotung als leuchtendes Lot vom Grund zur
+     * Spitze, eine ganze Spur als nachgezogener Grund.
+     */
+    private void paintSelection(Graphics2D g2) {
+        Color c = FTheme.getInstance().getPrimary();
+        Graphics2D gg = (Graphics2D) g2.create();
+        try {
+            if (selSounding >= 0) {
+                ScreenSounding ss = find(selTrack, selSounding);
+                if (ss == null) {
+                    return;
+                }
+                float top = Math.min(ss.topY, ss.floorY) - 10f;
+                for (int k = 0; k < 3; k++) {
+                    gg.setStroke(new BasicStroke(6f - k * 2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    gg.setColor(FColors.withAlpha(c, 50 + k * 80));
+                    gg.draw(new Line2D.Float(ss.floorX, ss.floorY, ss.topX, top));
+                }
+                gg.setColor(c);
+                gg.fill(new Ellipse2D.Float(ss.floorX - 4f, ss.floorY - 4f, 8f, 8f));
+                return;
+            }
+            GeneralPath path = new GeneralPath();
+            boolean started = false;
+            for (int i = 0; i < screen.size(); i++) {
+                ScreenSounding ss = screen.get(i);
+                if (ss.track != selTrack) {
+                    continue;
+                }
+                if (!started) {
+                    path.moveTo(ss.floorX, ss.floorY);
+                    started = true;
+                } else {
+                    path.lineTo(ss.floorX, ss.floorY);
+                }
+            }
+            if (!started) {
+                return;
+            }
+            float[] widths = {7f, 4f, 2f};
+            int[] alphas = {45, 90, 230};
+            for (int k = 0; k < widths.length; k++) {
+                gg.setStroke(new BasicStroke(widths[k], BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                gg.setColor(FColors.withAlpha(c, alphas[k]));
+                gg.draw(path);
+            }
+        } finally {
+            gg.dispose();
         }
     }
 
@@ -1082,10 +1192,15 @@ public class FDepthSounder extends JComponent {
                 float lx = clamp(p[0], 4, Math.max(4, w - tw - 18));
                 float ly = p[1];
 
-                int alpha = (t == 0) ? 235 : 150;
+                int alpha = (t == 0 || t == selTrack) ? 235 : 150;
+                RoundRectangle2D box = new RoundRectangle2D.Float(lx - 5, ly - fm.getAscent() - 2,
+                        tw + 20, fm.getHeight(), 6, 6);
                 gg.setColor(FColors.withAlpha(theme.getBackground(), Math.round(alpha * 0.6f)));
-                gg.fill(new RoundRectangle2D.Float(lx - 5, ly - fm.getAscent() - 2,
-                        tw + 20, fm.getHeight(), 6, 6));
+                gg.fill(box);
+                if (t == selTrack) {
+                    gg.setColor(theme.getPrimary());
+                    gg.draw(box);
+                }
                 float dot = 3f;
                 gg.setColor(track.getStatus().getColor());
                 gg.fill(new Ellipse2D.Float(lx, ly - fm.getAscent() * 0.5f - dot, dot * 2, dot * 2));
@@ -1104,11 +1219,15 @@ public class FDepthSounder extends JComponent {
         }
         FTheme theme = FTheme.getInstance();
         FSoundingTrack front = model.getTrack(0);
-        FTrackStatus worst = front.getStatus();
-        for (int i = 1; i < n; i++) {
-            FTrackStatus s = model.getTrack(i).getStatus();
-            if (s.getSeverity() > worst.getSeverity()) {
-                worst = s;
+        if (hudShowsWorst) {
+            if (selTrack >= 0 && selTrack < n) {
+                front = model.getTrack(selTrack);
+            } else {
+                for (int i = 1; i < n; i++) {
+                    if (model.getTrack(i).getMinClearance() < front.getMinClearance()) {
+                        front = model.getTrack(i);
+                    }
+                }
             }
         }
 
@@ -1129,6 +1248,7 @@ public class FDepthSounder extends JComponent {
             FontMetrics fc = gg.getFontMetrics();
             String unit = model.getValueUnit() == null ? "" : " " + model.getValueUnit();
             String line = n + (n == 1 ? " Spur · " : " Spuren · ")
+                    + (hudShowsWorst && n > 1 ? front.displayName() + ": " : "")
                     + PCT_FORMAT.format(front.getMinClearance() * 100) + " % freies Wasser · Skala "
                     + VALUE_FORMAT.format(model.getScale()) + unit;
             gg.setColor(theme.getTextMuted());
@@ -1230,16 +1350,7 @@ public class FDepthSounder extends JComponent {
                 if (!interactive) {
                     return;
                 }
-                ScreenSounding ss = pick(e.getX(), e.getY());
-                if (ss != null) {
-                    selTrack = ss.track;
-                    selSounding = ss.index;
-                    fireSelected(ss.track, ss.index, ss.sounding);
-                } else {
-                    selTrack = -1;
-                    selSounding = -1;
-                }
-                repaint();
+                handleClick(e.getX(), e.getY());
             }
 
             @Override

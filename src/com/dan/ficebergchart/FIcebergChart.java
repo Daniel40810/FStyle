@@ -1338,12 +1338,7 @@ public class FIcebergChart extends JComponent {
                 if (!interactive) {
                     return;
                 }
-                int idx = pickIceberg(e.getX(), e.getY());
-                selectedIndex = idx;
-                if (idx >= 0) {
-                    fireIcebergSelected(idx, model.getIceberg(idx));
-                }
-                repaint();
+                handleClick(e.getX(), e.getY());
             }
 
             @Override
@@ -1423,6 +1418,30 @@ public class FIcebergChart extends JComponent {
             }
         }
         return best;
+    }
+
+    private void handleClick(int x, int y) {
+        int idx = pickIceberg(x, y);
+        selectedIndex = idx;
+        if (idx >= 0) {
+            fireIcebergSelected(idx, model.getIceberg(idx));
+        }
+        repaint();
+    }
+
+    /**
+     * Wo ein Eisberg nach dem letzten Bild auf dem Schirm steht (an der
+     * Wasserlinie), in Komponenten-Koordinaten; {@code null}, wenn er nicht im
+     * Bild ist oder noch nicht gerendert wurde.
+     */
+    public java.awt.Point getIcebergLocation(int index) {
+        ScreenBerg sb = findScreenBerg(index);
+        return sb == null ? null : new java.awt.Point(Math.round(sb.waterX), Math.round(sb.waterY));
+    }
+
+    /** F&uuml;r Tests: ein Klick an dieser Stelle, wie mit der Maus. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
     }
 
     private ScreenBerg findScreenBerg(int index) {

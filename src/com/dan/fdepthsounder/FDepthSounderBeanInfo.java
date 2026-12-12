@@ -132,6 +132,8 @@ public class FDepthSounderBeanInfo extends SimpleBeanInfo {
             add(pds, "showLabels", "Beschriftung", "Namen der Spuren.");
             add(pds, "showTooltip", "Tooltip", "Glas-Popup beim Überfahren einer Lotung.");
             add(pds, "showHud", "Kopfzeile", "Gesamtlage am unteren Rand.");
+            add(pds, "hudShowsWorst", "Kopfzeile: engste Spur",
+                    "Die Kopfzeile spricht von der gewählten Spur, sonst von der mit dem wenigsten freien Wasser.");
 
             add(pds, "floorColor", "Bodenfarbe", "null = gedämpftes Grüngrau.");
             add(pds, "swarmColor", "Schwarmfarbe", "null = aus dem Theme ableiten.");

@@ -135,6 +135,13 @@ public class FTubeRack extends JPanel {
 
     // Interaction
     private int hoveredIndex = -1;
+    /** Gewähltes Glas (-1: keins); per Klick oder {@link #setSelectedIndex(int)}. */
+    private int selectedIndex = -1;
+
+    // Größe an die Komponente anpassen
+    private boolean fitToSize       = false;
+    private int     maxFitTubeWidth = 56;
+    private int     fitGap          = 0;
 
     // Timers
     private Timer animTimer;
@@ -204,6 +211,14 @@ public class FTubeRack extends JPanel {
             @Override public void mouseExited(MouseEvent e) { setHovered(-1); }
             @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
         });
+        addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent e) {
+                if (fitToSize) {
+                    fitTubes();
+                    repaint();
+                }
+            }
+        });
 
         setModel(model);
     }
@@ -258,6 +273,48 @@ public class FTubeRack extends JPanel {
             st.targetFill  = st.displayFill;
             states.add(st);
         }
+        if (selectedIndex >= states.size()) {
+            selectedIndex = -1;
+        }
+        if (fitToSize) {
+            fitTubes();
+        }
+    }
+
+    /** Linker Rand des ersten Glases: {@code padX}, beim Anpassen an die Größe mittig. */
+    private int originX() {
+        if (!fitToSize || model == null) {
+            return padX;
+        }
+        int n = Math.max(1, model.getTubeCount());
+        int w = n * tubeWidth + (n - 1) * gap();
+        return Math.max(padX, (getWidth() - w) / 2);
+    }
+
+    /**
+     * Passt Glasgröße an die Komponente an: Die Gläser füllen die Höhe, die
+     * Breite teilen sie sich, bleiben aber schlank genug für den runden Boden.
+     */
+    private void fitTubes() {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        int n = (model == null) ? 1 : Math.max(1, model.getTubeCount());
+        int th = Math.max(40, h - padY * 2 - rackBaseHeight - (labelVisible ? 32 : 0));
+        int tw = (w - padX * 2 - (n - 1) * tubeGap) / n;
+        tw = Math.min(tw, Math.min(maxFitTubeWidth, (int) (th / 2.6)));
+        tubeHeight = th;
+        tubeWidth = Math.max(16, tw);
+        // übrige Breite verteilt sich auf die Lücken: Die Gläser rücken auseinander, die Namen bekommen Platz
+        int spare = n > 1 ? (w - padX * 2 - n * tubeWidth) / (n - 1) : tubeGap;
+        fitGap = Math.max(tubeGap, Math.min(spare, tubeWidth * 2 + 40));
+    }
+
+    /** Lücke zwischen zwei Gläsern: die eingestellte, beim Anpassen an die Größe womöglich breiter. */
+    private int gap() {
+        return fitToSize ? Math.max(tubeGap, fitGap) : tubeGap;
     }
 
     /** Löst Overshoot+Settle-Animation für Tube {@code idx} aus. */
@@ -380,7 +437,7 @@ public class FTubeRack extends JPanel {
             if (RNG.nextDouble() < spawnChance) {
                 // tube x bounds (approximated here; exact in paint)
                 float tubeInnerW = tubeWidth - 8f;
-                float bx = padX + i * (tubeWidth + tubeGap) + 4 + RNG.nextFloat() * tubeInnerW;
+                float bx = originX() + i * (tubeWidth + gap()) + 4 + RNG.nextFloat() * tubeInnerW;
                 float by = computeSurfaceY(i, st); // rough estimate
                 float br = 2f + RNG.nextFloat() * 3.5f;
                 if (st.bubbles.size() < 20) {
@@ -432,8 +489,8 @@ public class FTubeRack extends JPanel {
         hoveredIndex = idx;
         if (idx >= 0 && idx < states.size() && tiltEnabled) {
             // Kippen: links kippen wenn in der rechten Hälfte des Racks, sonst rechts
-            int rackCenterX = padX + model.getTubeCount() * (tubeWidth + tubeGap) / 2;
-            int tubeCenterX = padX + idx * (tubeWidth + tubeGap) + tubeWidth / 2;
+            int rackCenterX = originX() + model.getTubeCount() * (tubeWidth + gap()) / 2;
+            int tubeCenterX = originX() + idx * (tubeWidth + gap()) + tubeWidth / 2;
             double dir = (tubeCenterX > rackCenterX) ? 1.0 : -1.0;
             states.get(idx).tiltTarget = tiltAngleDeg * dir;
             // Splash auf Welle
@@ -452,7 +509,17 @@ public class FTubeRack extends JPanel {
 
     private void handleClick(int mx, int my) {
         int hit = hitTestTube(mx, my);
-        if (hit < 0 || model == null) return;
+        if (hit < 0 || model == null) {
+            // Klick ins Leere hebt die Auswahl auf
+            if (selectedIndex >= 0) {
+                selectedIndex = -1;
+                repaint();
+                for (FTubeRackListener l : listeners) l.selectionCleared();
+            }
+            return;
+        }
+        selectedIndex = hit;
+        repaint();
         // Splash bei Klick
         states.get(hit).splash(RNG.nextInt(waveSamples), -5.0);
         ensureRunning();
@@ -463,7 +530,7 @@ public class FTubeRack extends JPanel {
     private int hitTestTube(int mx, int my) {
         if (model == null) return -1;
         for (int i = 0; i < model.getTubeCount(); i++) {
-            int tx = padX + i * (tubeWidth + tubeGap);
+            int tx = originX() + i * (tubeWidth + gap());
             int ty = padY;
             if (mx >= tx && mx <= tx + tubeWidth && my >= ty && my <= ty + tubeHeight) {
                 return i;
@@ -512,13 +579,14 @@ public class FTubeRack extends JPanel {
 
     private void paintRack(Graphics2D g2) {
         int n = model.getTubeCount();
-        int rackW = padX * 2 + n * tubeWidth + (n - 1) * tubeGap;
+        int rackW = padX * 2 + n * tubeWidth + (n - 1) * gap();
+        int ox = originX();
         int rackY = padY + tubeHeight;
         int rackH = rackBaseHeight;
 
         // Sockel-Körper
         RoundRectangle2D base = new RoundRectangle2D.Float(
-                padX - 8, rackY, rackW - padX * 2 + 16, rackH, 6, 6);
+                ox - 8, rackY, rackW - padX * 2 + 16, rackH, 6, 6);
         GradientPaint baseGrad = new GradientPaint(
                 0, rackY, rackColor.brighter(),
                 0, rackY + rackH, rackColor.darker());
@@ -532,11 +600,11 @@ public class FTubeRack extends JPanel {
 
         // Reflektion / Glanz
         g2.setColor(new Color(255, 255, 255, 30));
-        g2.fillRoundRect(padX - 6, rackY + 1, rackW - padX * 2 + 12, rackH / 2, 4, 4);
+        g2.fillRoundRect(ox - 6, rackY + 1, rackW - padX * 2 + 12, rackH / 2, 4, 4);
 
         // Tube-Halter (senkrechte Stützen)
         for (int i = 0; i < n; i++) {
-            int cx = padX + i * (tubeWidth + tubeGap) + tubeWidth / 2;
+            int cx = ox + i * (tubeWidth + gap()) + tubeWidth / 2;
             int holderY = rackY;
             int holderH = rackH - 4;
             g2.setColor(FColors.withAlpha(rackRimColor, 120));
@@ -549,7 +617,7 @@ public class FTubeRack extends JPanel {
     }
 
     private void paintTube(Graphics2D g2, int idx, FTubeModel tube, TubeState st) {
-        int tx = padX + idx * (tubeWidth + tubeGap);
+        int tx = originX() + idx * (tubeWidth + gap());
         int ty = padY;
 
         // Tilt-Transformation: um Tube-Mitte-Unten rotieren
@@ -586,6 +654,9 @@ public class FTubeRack extends JPanel {
 
         // 3) Glasrohr
         paintGlass(g2, tubeArea, innerArea, lx, ly, lw, lh);
+        if (idx == selectedIndex) {
+            paintSelection(g2, tubeArea);
+        }
 
         // 4) Schaumkrone
         if (foamEnabled && st.displayFill > 0.01) {
@@ -604,8 +675,21 @@ public class FTubeRack extends JPanel {
 
         // 7) Label (außerhalb Rotation — bleibt aufrecht)
         if (labelVisible) {
-            paintLabel(g2, tube, tx, ty + lh + rackBaseHeight + 6, lw);
+            paintLabel(g2, tube, tx, ty + lh + rackBaseHeight + 6, lw, idx == selectedIndex);
         }
+    }
+
+    /** Leuchtender Rand um das gewählte Glas, in der Randfarbe des Ständers. */
+    private void paintSelection(Graphics2D g2, Area tubeArea) {
+        Stroke saved = g2.getStroke();
+        float[] widths = {7f, 4.5f, 2.2f};
+        int[] alphas = {40, 80, 230};
+        for (int k = 0; k < widths.length; k++) {
+            g2.setStroke(new BasicStroke(widths[k], BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(FColors.withAlpha(rackRimColor, alphas[k]));
+            g2.draw(tubeArea);
+        }
+        g2.setStroke(saved);
     }
 
     private Area buildTubeArea(int tx, int ty, int tw, int th) {
@@ -811,11 +895,13 @@ public class FTubeRack extends JPanel {
         g2.setClip(saved);
     }
 
-    private void paintLabel(Graphics2D g2, FTubeModel tube, int tx, int labelY, int tw) {
+    private void paintLabel(Graphics2D g2, FTubeModel tube, int tx, int labelY, int tw, boolean selected) {
         FTheme theme = FTheme.getInstance();
         Font labelFont = theme.getFont(FFontRole.CAPTION);
-        g2.setFont(labelFont);
+        g2.setFont(selected ? labelFont.deriveFont(Font.BOLD) : labelFont);
         FontMetrics fm = g2.getFontMetrics();
+        // Platz eines Namens: das Glas und die halbe Lücke zu beiden Seiten
+        int room = tw + Math.max(0, gap() - 4);
 
         // Wert + Einheit
         String valStr = formatValue(tube.getValue());
@@ -823,11 +909,11 @@ public class FTubeRack extends JPanel {
             valStr += " " + tube.getUnit();
         }
 
-        // Name
-        String nameStr = tube.getLabel();
+        // Name, zu lang: gekürzt mit Auslassungszeichen
+        String nameStr = fit(tube.getLabel(), fm, room);
 
-        // Name (gedämpft)
-        g2.setColor(theme.getTextMuted());
+        // Name (gedämpft; gewählt in der Randfarbe)
+        g2.setColor(selected ? rackRimColor : theme.getTextMuted());
         if (nameStr != null && !nameStr.isEmpty()) {
             int nx = tx + (tw - fm.stringWidth(nameStr)) / 2;
             g2.drawString(nameStr, nx, labelY);
@@ -837,6 +923,18 @@ public class FTubeRack extends JPanel {
         g2.setColor(theme.getText());
         int vx = tx + (tw - fm.stringWidth(valStr)) / 2;
         g2.drawString(valStr, vx, labelY + fm.getHeight());
+    }
+
+    private static String fit(String s, FontMetrics fm, int width) {
+        if (s == null || fm.stringWidth(s) <= width) {
+            return s;
+        }
+        String dots = "\u2026";
+        int n = s.length();
+        while (n > 1 && fm.stringWidth(s.substring(0, n) + dots) > width) {
+            n--;
+        }
+        return s.substring(0, n) + dots;
     }
 
     private String formatValue(double v) {
@@ -948,5 +1046,57 @@ public class FTubeRack extends JPanel {
     public void    setTiltEnabled(boolean b)          { tiltEnabled = b; if (!b) { for(TubeState s:states) s.tiltTarget=0.0; } ensureRunning(); }
 
     public boolean isLabelVisible()                   { return labelVisible; }
-    public void    setLabelVisible(boolean v)         { labelVisible = v; revalidate(); repaint(); }
+    public void    setLabelVisible(boolean v)         { labelVisible = v; if (fitToSize) fitTubes(); revalidate(); repaint(); }
+
+    /**
+     * Ob die Gläser die Komponente ausfüllen: Höhe aus der Komponente, Breite
+     * geteilt durch die Zahl der Gläser (höchstens {@link #getMaxFitTubeWidth()}),
+     * der Ständer steht mittig. Dann gelten {@code tubeWidth} und {@code tubeHeight}
+     * nur bis zur nächsten Größenänderung.
+     */
+    public boolean isFitToSize()                      { return fitToSize; }
+    public void    setFitToSize(boolean b)            { fitToSize = b; if (b) fitTubes(); revalidate(); repaint(); }
+
+    public int  getMaxFitTubeWidth()                  { return maxFitTubeWidth; }
+    public void setMaxFitTubeWidth(int w)             { maxFitTubeWidth = Math.max(16, w); if (fitToSize) fitTubes(); repaint(); }
+
+    // =========================================================
+    //  Auswahl
+    // =========================================================
+
+    /** Das gewählte Glas oder -1. */
+    public int getSelectedIndex() { return selectedIndex; }
+
+    /** Wählt ein Glas (-1: keins), ohne es den Zuhörern zu melden. */
+    public void setSelectedIndex(int index) {
+        int n = model == null ? 0 : model.getTubeCount();
+        selectedIndex = (index >= 0 && index < n) ? index : -1;
+        repaint();
+    }
+
+    /** Wo ein Glas steht (ohne Kippen), in Komponenten-Koordinaten; {@code null} bei ungültigem Index. */
+    public Rectangle getTubeBounds(int index) {
+        if (model == null || index < 0 || index >= model.getTubeCount()) {
+            return null;
+        }
+        return new Rectangle(originX() + index * (tubeWidth + gap()), padY, tubeWidth, tubeHeight);
+    }
+
+    /** Für Tests: ein Klick an dieser Stelle, wie mit der Maus. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
+    }
+
+    /** Beendet Füll- und Kipp-Animationen: Die Gläser stehen sofort auf ihrem Endstand. */
+    public void finishAnimation() {
+        for (TubeState st : states) {
+            st.displayFill = st.finalFill;
+            st.targetFill = st.finalFill;
+            st.phase = Phase.IDLE;
+            st.tiltCurrent = st.tiltTarget;
+            java.util.Arrays.fill(st.wavePos, 0.0);
+            java.util.Arrays.fill(st.waveVel, 0.0);
+        }
+        repaint();
+    }
 }

@@ -57,6 +57,8 @@ public class FBarChart extends JPanel {
      * Negative Werte zeichnet das Diagramm in beiden Fällen unter der Nulllinie.
      */
     public boolean niceAxis         = false;
+    /** Nur mit {@link #niceAxis}: ganzzahlige Schritte, für Anzahlen (kein „0,5 Objekte“). */
+    public boolean integerAxis      = false;
     public int    scrollStepPx      = 40;
     public int    yGridLines        = 5;
     public int    leftMargin        = 52;
@@ -339,9 +341,11 @@ public class FBarChart extends JPanel {
         double[] nice = {1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10};
         double step = 10 * pow;
         for (double c : nice) { if (f <= c) { step = c * pow; break; } }
+        if (integerAxis) step = Math.max(1, Math.ceil(step));
         // unter null so viele Schritte wie nötig, darüber der Rest; reicht das nicht, kommen Schritte dazu
         int below = min < 0 ? (int) Math.ceil(-min / step - 1e-9) : 0;
-        int above = Math.max(max > 0 ? (int) Math.ceil(max * 1.04 / step - 1e-9) : 0, lines - below);
+        // ganzzahlig: nicht auf fünf Linien strecken, sonst stünde ein einzelnes Objekt bei einem Fünftel
+        int above = Math.max(max > 0 ? (int) Math.ceil(max * 1.04 / step - 1e-9) : 0, integerAxis ? 1 : lines - below);
         if (max <= 0) above = min < 0 ? 0 : lines;
         axisMin = -below * step;
         axisMax = above * step;
@@ -696,6 +700,9 @@ public class FBarChart extends JPanel {
 
     public boolean isNiceAxis()                { return niceAxis; }
     public void    setNiceAxis(boolean b)      { niceAxis = b; repaint(); }
+
+    public boolean isIntegerAxis()             { return integerAxis; }
+    public void    setIntegerAxis(boolean b)   { integerAxis = b; repaint(); }
 
     public int    getStaggerMillis()           { return staggerMillis; }
     public void   setStaggerMillis(int ms)     { staggerMillis = Math.max(0, ms); }
