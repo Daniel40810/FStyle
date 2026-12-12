@@ -164,6 +164,12 @@ public class FDataTerrain extends JComponent {
     private int hoverCol = -1;
     private Point hoverPoint;
 
+    // ---- Auswahl und Randbeschriftung -----------------------------------
+
+    private int selectedRow = -1;
+    private int selectedCol = -1;
+    private boolean showEdgeLabels = false;
+
     private final Timer animator;
     private final EventListenerList listenerList = new EventListenerList();
 
@@ -228,10 +234,7 @@ public class FDataTerrain extends JComponent {
                     resetView();
                     return;
                 }
-                updateHover(e.getX(), e.getY());
-                if (hoverRow >= 0 && hoverCol >= 0) {
-                    fireCellClicked(hoverRow, hoverCol, rawValueAt(hoverRow, hoverCol));
-                }
+                handleClick(e.getX(), e.getY());
             }
 
             @Override
@@ -620,6 +623,83 @@ public class FDataTerrain extends JComponent {
         phase = Phase.RISE;
         cachedMesh = null;
         ensureRunning();
+    }
+
+    // =====================================================================
+    // Auswahl
+    // =====================================================================
+
+    private void handleClick(int px, int py) {
+        updateHover(px, py);
+        if (hoverRow >= 0 && hoverCol >= 0) {
+            selectedRow = hoverRow;
+            selectedCol = hoverCol;
+            repaint();
+            fireCellClicked(hoverRow, hoverCol, rawValueAt(hoverRow, hoverCol));
+        } else {
+            boolean had = selectedRow >= 0 || selectedCol >= 0;
+            selectedRow = -1;
+            selectedCol = -1;
+            repaint();
+            if (had) {
+                FDataTerrainListener[] ls = listenerList.getListeners(FDataTerrainListener.class);
+                for (int i = 0; i < ls.length; i++) {
+                    ls[i].selectionCleared();
+                }
+            }
+        }
+    }
+
+    /** Zeile der gewählten Zelle oder -1. */
+    public int getSelectedRow() {
+        return selectedRow;
+    }
+
+    /** Spalte der gewählten Zelle oder -1. */
+    public int getSelectedColumn() {
+        return selectedCol;
+    }
+
+    /**
+     * Markiert eine Zelle, ohne die Zuhörer zu rufen. Mit {@code row == -1}
+     * wird nur die Spalte als Linie über das Gelände gelegt, mit
+     * {@code col == -1} nur die Zeile; beides -1 hebt die Markierung auf.
+     */
+    public void setSelectedCell(int row, int col) {
+        int rows = model == null ? 0 : model.getRowCount();
+        int cols = model == null ? 0 : model.getColumnCount();
+        selectedRow = row >= 0 && row < rows ? row : -1;
+        selectedCol = col >= 0 && col < cols ? col : -1;
+        repaint();
+    }
+
+    /** {@code true}: Am vorderen Rand des Geländes stehen die Namen der Spalten, an der Seite die der Zeilen. */
+    public boolean isShowEdgeLabels() {
+        return showEdgeLabels;
+    }
+
+    public void setShowEdgeLabels(boolean showEdgeLabels) {
+        this.showEdgeLabels = showEdgeLabels;
+        repaint();
+    }
+
+    /** Test-Hook: derselbe Weg wie ein einfacher Mausklick. */
+    public void simulateClickForTest(int px, int py) {
+        handleClick(px, py);
+    }
+
+    /**
+     * Beendet die Aufbau-Animation sofort: Das Gelände steht in voller Höhe.
+     * Gedacht für den Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        if (phase != Phase.IDLE || reveal != 1f) {
+            reveal = 1f;
+            revealTarget = 1f;
+            phase = Phase.IDLE;
+            cachedMesh = null;
+            renderNow();
+        }
     }
 
     public void addFDataTerrainListener(FDataTerrainListener l) {
@@ -1199,6 +1279,12 @@ public class FDataTerrain extends JComponent {
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
 
+            if (field != null && model != null) {
+                if (showEdgeLabels) {
+                    paintEdgeLabels(g2);
+                }
+                paintSelection(g2);
+            }
             if (showLegend && field != null && colorMode != FTerrainColorMode.SOLID) {
                 paintLegend(g2);
             }
@@ -1207,6 +1293,236 @@ public class FDataTerrain extends JComponent {
             }
         } finally {
             g2.dispose();
+        }
+    }
+
+    /** Bildpunkt einer Zelle im Maßstab der Komponente (die Projektion rechnet in ihrer Größe). */
+    private Point2D.Float at(int row, int col) {
+        return screenPointOf(row, col);
+    }
+
+    private static void shadowText(Graphics2D g2, String text, float x, float y, Color color) {
+        g2.setColor(new Color(0, 0, 0, 170));
+        g2.drawString(text, x + 1f, y + 1f);
+        g2.setColor(color);
+        g2.drawString(text, x, y);
+    }
+
+    /**
+     * Namen am Rand: die Spalten an der Kante, die dem Betrachter näher liegt,
+     * die Zeilen an der näheren Seite. Wo der Platz nicht reicht, wird ausgedünnt.
+     */
+    private void paintEdgeLabels(Graphics2D g2) {
+        int rows = Math.min(model.getRowCount(), field.getRowCount());
+        int cols = Math.min(model.getColumnCount(), field.getColumnCount());
+        if (rows < 1 || cols < 1) {
+            return;
+        }
+        FTheme theme = FTheme.getInstance();
+        g2.setFont(theme.getFont(FFontRole.CAPTION).deriveFont(10.5f));
+        FontMetrics fm = g2.getFontMetrics();
+        Color ink = withAlpha(theme.getText(), 215);
+
+        // die nähere Kante steht im Bild weiter unten
+        Point2D.Float a = at(0, cols / 2);
+        Point2D.Float b = at(rows - 1, cols / 2);
+        int edgeRow = a == null || (b != null && b.y >= a.y) ? rows - 1 : 0;
+        Point2D.Float c0 = at(rows / 2, 0);
+        Point2D.Float c1 = at(rows / 2, cols - 1);
+        int edgeCol = c0 == null || (c1 != null && c1.y >= c0.y) ? cols - 1 : 0;
+
+        // was schon steht: Kein Name darf einen anderen überschreiben
+        java.util.List<java.awt.geom.Rectangle2D.Float> drawn = new java.util.ArrayList<java.awt.geom.Rectangle2D.Float>();
+        // die gewählte Spalte bekommt ihren Namen in jedem Fall; die anderen weichen ihr aus
+        float keepFrom = Float.NaN;
+        float keepTo = Float.NaN;
+        if (selectedCol >= 0 && selectedCol < cols) {
+            Point2D.Float p = at(edgeRow, selectedCol);
+            String label = model.getColumnLabel(selectedCol);
+            if (p != null && label != null) {
+                if (label.length() > 14) {
+                    label = label.substring(0, 13) + "\u2026";
+                }
+                java.awt.Font before = g2.getFont();
+                g2.setFont(before.deriveFont(Font.BOLD));
+                int w = g2.getFontMetrics().stringWidth(label);
+                float x = Math.max(2f, Math.min(getWidth() - w - 2f, p.x - w / 2f));
+                float y = Math.min(getHeight() - 4f, p.y + fm.getAscent() + 9f);
+                shadowText(g2, label, x, y, theme.getText());
+                drawn.add(new java.awt.geom.Rectangle2D.Float(x - 3f, y - fm.getAscent(), w + 6f, fm.getHeight()));
+                g2.setFont(before);
+                keepFrom = x - 8f;
+                keepTo = x + w + 8f;
+            }
+        }
+        float lastX = Float.NaN;
+        boolean leftToRight = true;
+        Point2D.Float first = at(edgeRow, 0);
+        Point2D.Float last = at(edgeRow, cols - 1);
+        if (first != null && last != null && last.x < first.x) {
+            leftToRight = false;
+        }
+        for (int i = 0; i < cols; i++) {
+            int c = leftToRight ? i : cols - 1 - i;
+            Point2D.Float p = at(edgeRow, c);
+            String label = model.getColumnLabel(c);
+            if (p == null || label == null || c == selectedCol) {
+                continue;
+            }
+            if (label.length() > 14) {
+                label = label.substring(0, 13) + "\u2026";
+            }
+            int w = fm.stringWidth(label);
+            float x = p.x - w / 2f;
+            if (!Float.isNaN(lastX) && x < lastX + 8f) {
+                continue;
+            }
+            if (x < 2f || x + w > getWidth() - 2f) {
+                continue;
+            }
+            if (!Float.isNaN(keepFrom) && x < keepTo && x + w > keepFrom) {
+                continue;
+            }
+            float y = Math.min(getHeight() - 4f, p.y + fm.getAscent() + 9f);
+            shadowText(g2, label, x, y, ink);
+            drawn.add(new java.awt.geom.Rectangle2D.Float(x - 3f, y - fm.getAscent(), w + 6f, fm.getHeight()));
+            lastX = x + w;
+        }
+
+        float lastY = Float.NaN;
+        boolean down = true;
+        Point2D.Float r0 = at(0, edgeCol);
+        Point2D.Float r1 = at(rows - 1, edgeCol);
+        if (r0 != null && r1 != null && r1.y < r0.y) {
+            down = false;
+        }
+        for (int i = 0; i < rows; i++) {
+            int r = down ? i : rows - 1 - i;
+            if (r == edgeRow) {
+                continue;   // die Ecke gehört den Spalten
+            }
+            Point2D.Float p = at(r, edgeCol);
+            String label = model.getRowLabel(r);
+            if (p == null || label == null) {
+                continue;
+            }
+            if (label.length() > 14) {
+                label = label.substring(0, 13) + "\u2026";
+            }
+            int w = fm.stringWidth(label);
+            Point2D.Float inner = at(r, edgeCol == 0 ? Math.min(1, cols - 1) : Math.max(0, cols - 2));
+            boolean rightSide = inner == null || p.x >= inner.x;
+            float x = rightSide ? p.x + 9f : p.x - w - 9f;
+            float y = p.y + fm.getAscent() * 0.4f;
+            if (!Float.isNaN(lastY) && Math.abs(y - lastY) < fm.getHeight()) {
+                continue;
+            }
+            if (x < 2f || x + w > getWidth() - 2f) {
+                continue;
+            }
+            java.awt.geom.Rectangle2D.Float box = new java.awt.geom.Rectangle2D.Float(x - 3f, y - fm.getAscent(), w + 6f, fm.getHeight());
+            boolean free = true;
+            for (java.awt.geom.Rectangle2D.Float other : drawn) {
+                free &= !other.intersects(box);
+            }
+            if (!free) {
+                continue;
+            }
+            shadowText(g2, label, x, y, r == selectedRow ? theme.getText() : ink);
+            drawn.add(box);
+            lastY = y;
+        }
+    }
+
+    /** Die Auswahl: eine helle Linie längs der Spalte und der Zeile, an ihrem Kreuzungspunkt eine Marke mit dem Wert. */
+    private void paintSelection(Graphics2D g2) {
+        int rows = Math.min(model.getRowCount(), field.getRowCount());
+        int cols = Math.min(model.getColumnCount(), field.getColumnCount());
+        int sr = selectedRow < rows ? selectedRow : -1;
+        int sc = selectedCol < cols ? selectedCol : -1;
+        if (sr < 0 && sc < 0) {
+            return;
+        }
+        FTheme theme = FTheme.getInstance();
+        Color ink = theme.getText();
+        g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        if (sc >= 0) {
+            java.awt.geom.Path2D.Float line = new java.awt.geom.Path2D.Float();
+            boolean open = false;
+            for (int r = 0; r < rows; r++) {
+                Point2D.Float p = at(r, sc);
+                if (p == null) {
+                    open = false;
+                    continue;
+                }
+                if (open) {
+                    line.lineTo(p.x, p.y);
+                } else {
+                    line.moveTo(p.x, p.y);
+                    open = true;
+                }
+            }
+            g2.setColor(new Color(0, 0, 0, 110));
+            g2.translate(0, 1.5);
+            g2.draw(line);
+            g2.translate(0, -1.5);
+            g2.setColor(withAlpha(ink, 225));
+            g2.draw(line);
+        }
+        if (sr >= 0) {
+            java.awt.geom.Path2D.Float line = new java.awt.geom.Path2D.Float();
+            boolean open = false;
+            for (int c = 0; c < cols; c++) {
+                Point2D.Float p = at(sr, c);
+                if (p == null) {
+                    open = false;
+                    continue;
+                }
+                if (open) {
+                    line.lineTo(p.x, p.y);
+                } else {
+                    line.moveTo(p.x, p.y);
+                    open = true;
+                }
+            }
+            g2.setColor(withAlpha(ink, sc >= 0 ? 120 : 225));
+            g2.draw(line);
+        }
+        if (sr >= 0 && sc >= 0) {
+            Point2D.Float p = at(sr, sc);
+            if (p == null) {
+                return;
+            }
+            double v = rawValueAt(sr, sc);
+            g2.setColor(new Color(0, 0, 0, 150));
+            g2.fill(new java.awt.geom.Ellipse2D.Float(p.x - 7f, p.y - 7f, 14f, 14f));
+            g2.setColor(colorRamp.colorAt(normalizedOf(v)));
+            g2.fill(new java.awt.geom.Ellipse2D.Float(p.x - 5f, p.y - 5f, 10f, 10f));
+            g2.setColor(ink);
+            g2.setStroke(new BasicStroke(1.4f));
+            g2.draw(new java.awt.geom.Ellipse2D.Float(p.x - 5f, p.y - 5f, 10f, 10f));
+
+            String rowLabel = model.getRowLabel(sr);
+            String colLabel = model.getColumnLabel(sc);
+            String text = (colLabel == null ? "Spalte " + (sc + 1) : colLabel) + "  \u00d7  "
+                    + (rowLabel == null ? "Zeile " + (sr + 1) : rowLabel) + "  " + (Double.isNaN(v) ? "kein Wert" : valueFormat.format(v));
+            g2.setFont(theme.getFont(FFontRole.CAPTION).deriveFont(Font.BOLD));
+            FontMetrics fm = g2.getFontMetrics();
+            int w = fm.stringWidth(text) + 16;
+            int h = fm.getHeight() + 6;
+            float x = Math.max(4f, Math.min(getWidth() - w - 4f, p.x - w / 2f));
+            float y = p.y - h - 12f;
+            if (y < 4f) {
+                y = p.y + 14f;
+            }
+            RoundRectangle2D chip = new RoundRectangle2D.Float(x, y, w, h, h, h);
+            g2.setColor(withAlpha(darken(theme.getGlassBody(), 0.2f), 235));
+            g2.fill(chip);
+            g2.setColor(withAlpha(theme.getGlassRim(), 200));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(chip);
+            g2.setColor(ink);
+            g2.drawString(text, x + 8f, y + 3f + fm.getAscent());
         }
     }
 

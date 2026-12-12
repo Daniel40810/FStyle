@@ -124,6 +124,12 @@ public class FRadarChart extends JPanel {
     private Point mousePos = null;
     private boolean mouseInside = false;
 
+    /** Gewaehlte Achse oder -1. */
+    private int selectedDimension = -1;
+    private boolean showRingValues = false;
+    private float axisLabelSpace = 34f;
+    private final List<FRadarChartListener> chartListeners = new ArrayList<FRadarChartListener>();
+
     /** Legende: Hit-Rechtecke je Serie (im paint befuellt). */
     private final List<Rectangle> legendHitRects = new ArrayList<Rectangle>();
 
@@ -176,10 +182,7 @@ public class FRadarChart extends JPanel {
 
             @Override
             public void mouseClicked(MouseEvent e) {
-                int li = legendIndexAt(e.getPoint());
-                if (li >= 0) {
-                    toggleSeries(li);
-                }
+                handleClick(e.getX(), e.getY());
             }
         };
         addMouseListener(mouse);
@@ -255,6 +258,102 @@ public class FRadarChart extends JPanel {
                 return;
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Auswahl einer Achse
+    // ------------------------------------------------------------------
+
+    private void handleClick(int x, int y) {
+        int li = legendIndexAt(new Point(x, y));
+        if (li >= 0) {
+            toggleSeries(li);
+            return;
+        }
+        selectedDimension = dimensionAt(x, y);
+        repaint();
+        for (FRadarChartListener l : new ArrayList<FRadarChartListener>(chartListeners)) {
+            l.dimensionSelected(this, selectedDimension);
+        }
+    }
+
+    /** Die Achse, zu der ein Punkt der Flaeche gehoert (die naechste im Winkel), oder -1 ausserhalb des Netzes. */
+    private int dimensionAt(int x, int y) {
+        int dims = model.getDimensionCount();
+        if (dims < 3) {
+            return -1;
+        }
+        double dx = x - centerX();
+        double dy = y - centerY();
+        double dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 6 || dist > plotRadius() * 1.32f) {
+            return -1;
+        }
+        double a = normAngle(Math.atan2(dy, dx) + Math.PI / 2.0);
+        int d = (int) Math.round(a / (Math.PI * 2.0) * dims);
+        return ((d % dims) + dims) % dims;
+    }
+
+    /** Die gewaehlte Achse oder -1. */
+    public int getSelectedDimension() {
+        return selectedDimension < model.getDimensionCount() ? selectedDimension : -1;
+    }
+
+    /** Markiert eine Achse (oder hebt mit -1 die Markierung auf), ohne die Zuhoerer zu rufen. */
+    public void setSelectedDimension(int dimension) {
+        int next = dimension >= 0 && dimension < model.getDimensionCount() ? dimension : -1;
+        if (next != selectedDimension) {
+            selectedDimension = next;
+            repaint();
+        }
+    }
+
+    public void addFRadarChartListener(FRadarChartListener l) {
+        if (l != null && !chartListeners.contains(l)) {
+            chartListeners.add(l);
+        }
+    }
+
+    public void removeFRadarChartListener(FRadarChartListener l) {
+        chartListeners.remove(l);
+    }
+
+    /**
+     * Das aeussere Ende einer Achse in der Komponente oder {@code null},
+     * wenn es die Achse nicht gibt.
+     */
+    public Point getDimensionPoint(int dimension) {
+        int dims = model.getDimensionCount();
+        if (dims < 3 || dimension < 0 || dimension >= dims) {
+            return null;
+        }
+        double a = axisAngle(dimension, dims);
+        float r = plotRadius();
+        return new Point(Math.round(centerX() + (float) (r * Math.cos(a))), Math.round(centerY() + (float) (r * Math.sin(a))));
+    }
+
+    /** Test-Hook: derselbe Weg wie ein Mausklick. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
+    }
+
+    /**
+     * Beendet Intro, Morphing und Ein-/Ausblenden sofort. Gedacht fuer den
+     * Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        introRunning = false;
+        List<FRadarSeries> list = model.getSeries();
+        for (int i = 0; i < introProgress.size(); i++) {
+            introProgress.set(i, Float.valueOf(1f));
+            if (i < list.size()) {
+                visProgress.set(i, Float.valueOf(list.get(i).isVisible() ? 1f : 0f));
+            }
+            float[] disp = displayValues.get(i);
+            float[] tgt = targetValues.get(i);
+            System.arraycopy(tgt, 0, disp, 0, Math.min(tgt.length, disp.length));
+        }
+        repaint();
     }
 
     /** Aktuell gehoverte Serie oder null. */
@@ -494,7 +593,7 @@ public class FRadarChart extends JPanel {
 
     private float plotRadius() {
         int legendH = legendVisible ? LEGEND_HEIGHT : 0;
-        float labelSpace = showAxisLabels ? 34f : 12f;
+        float labelSpace = showAxisLabels ? axisLabelSpace : 12f;
         float r = Math.min(getWidth(), getHeight() - legendH) * 0.5f - labelSpace - 10f;
         return Math.max(20f, r);
     }
@@ -589,6 +688,7 @@ public class FRadarChart extends JPanel {
                     paintAxisLabels(g2, dims);
                 }
                 paintSeries(g2);
+                paintSelection(g2, dims);
                 if (legendVisible) {
                     paintLegend(g2);
                 }
@@ -670,6 +770,19 @@ public class FRadarChart extends JPanel {
         // Zentrum
         g2.setColor(FColors.withAlpha(FIconPaint.INK, 90));
         g2.fill(new Ellipse2D.Float(cx - 2f, cy - 2f, 4f, 4f));
+
+        // Werte der Ringe an der ersten Achse (nur sinnvoll, wenn alle Achsen dieselbe Skala haben)
+        if (showRingValues && model.getDimensionCount() > 0) {
+            FRadarDimension first = model.getDimensions().get(0);
+            g2.setFont(FTheme.getInstance().getFont(FFontRole.CAPTION).deriveFont(10f));
+            FontMetrics fm = g2.getFontMetrics();
+            g2.setColor(FColors.withAlpha(effLabelColor(), 150));
+            for (int ring = 1; ring <= rings; ring++) {
+                float v = first.getMinValue() + (first.getMaxValue() - first.getMinValue()) * ring / rings;
+                String t = formatValue(v);
+                g2.drawString(t, cx + 4f, cy - r * ring / rings + fm.getAscent() * 0.5f - 1f);
+            }
+        }
     }
 
     private void paintAxisLabels(Graphics2D g2, int dims) {
@@ -679,11 +792,20 @@ public class FRadarChart extends JPanel {
         FontMetrics fm = g2.getFontMetrics();
         List<FRadarDimension> dl = model.getDimensions();
 
+        java.awt.Font plain = g2.getFont();
         for (int d = 0; d < dims; d++) {
             double a = axisAngle(d, dims);
             String label = dl.get(d).getLabel();
             float x = cx + (float) (r * Math.cos(a));
             float y = cy + (float) (r * Math.sin(a));
+            boolean chosen = d == selectedDimension;
+            g2.setFont(chosen ? plain.deriveFont(java.awt.Font.BOLD) : plain);
+            g2.setColor(chosen ? FTheme.getInstance().getText() : effLabelColor());
+            fm = g2.getFontMetrics();
+            // so viel Platz ist bis zum Rand: rechts ab x, links bis x, oben und unten die doppelte kleinere Seite
+            double cosA = Math.cos(a);
+            float room = cosA > 0.25 ? getWidth() - x - 4f : cosA < -0.25 ? x - 4f : 2f * Math.min(x, getWidth() - x) - 8f;
+            label = fitLabel(label, fm, Math.max(12f, room));
             int w = fm.stringWidth(label);
 
             // horizontale Ausrichtung je nach Seite
@@ -698,6 +820,103 @@ public class FRadarChart extends JPanel {
             }
             float ty = y + fm.getAscent() * 0.4f;
             g2.drawString(label, tx, ty);
+        }
+    }
+
+    private static String fitLabel(String text, FontMetrics fm, float maxWidth) {
+        String t = text == null ? "" : text;
+        if (fm.stringWidth(t) <= maxWidth) {
+            return t;
+        }
+        int n = t.length();
+        while (n > 1 && fm.stringWidth(t.substring(0, n) + "\u2026") > maxWidth) {
+            n--;
+        }
+        return t.substring(0, n) + "\u2026";
+    }
+
+    /** Die gewaehlte Achse: ein heller Strahl, je sichtbarer Serie ein Punkt mit ihrem Wert. */
+    private void paintSelection(Graphics2D g2, int dims) {
+        int d = getSelectedDimension();
+        if (d < 0) {
+            return;
+        }
+        float cx = centerX(), cy = centerY(), r = plotRadius();
+        double a = axisAngle(d, dims);
+        Color ink = FTheme.getInstance().getText();
+        g2.setColor(FColors.withAlpha(ink, 170));
+        g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.draw(new java.awt.geom.Line2D.Float(cx, cy, cx + (float) (r * Math.cos(a)), cy + (float) (r * Math.sin(a))));
+        List<FRadarSeries> list = model.getSeries();
+        java.awt.Font bold = FTheme.getInstance().getFont(FFontRole.CAPTION).deriveFont(java.awt.Font.BOLD);
+        java.awt.Font plain = FTheme.getInstance().getFont(FFontRole.CAPTION);
+        List<Integer> shown = new ArrayList<Integer>();
+        for (int i = 0; i < list.size() && i < displayValues.size(); i++) {
+            FRadarSeries s = list.get(i);
+            if (!s.isVisible()) {
+                continue;
+            }
+            shown.add(Integer.valueOf(i));
+            Point2D.Float v = vertexOf(i, d, false);
+            g2.setColor(FColors.withAlpha(Color.BLACK, 120));
+            g2.fill(new Ellipse2D.Float(v.x - 6f, v.y - 6f, 12f, 12f));
+            g2.setColor(s.getColor());
+            g2.fill(new Ellipse2D.Float(v.x - 4.5f, v.y - 4.5f, 9f, 9f));
+            g2.setColor(ink);
+            g2.setStroke(new BasicStroke(1.2f));
+            g2.draw(new Ellipse2D.Float(v.x - 4.5f, v.y - 4.5f, 9f, 9f));
+        }
+        if (shown.isEmpty()) {
+            return;
+        }
+        // eine kleine Tafel am Ende der Achse: ihr Name, darunter je Serie der Wert
+        FontMetrics bfm = g2.getFontMetrics(bold);
+        FontMetrics pfm = g2.getFontMetrics(plain);
+        String head = model.getDimensions().get(d).getLabel();
+        int maxW = Math.max(110, (int) (getWidth() * 0.46f));
+        int nameW = 0;
+        int valueW = 0;
+        String[] values = new String[shown.size()];
+        for (int k = 0; k < values.length; k++) {
+            FRadarSeries s = list.get(shown.get(k).intValue());
+            values[k] = formatValue(s.valueAt(d));
+            nameW = Math.max(nameW, pfm.stringWidth(s.getName()));
+            valueW = Math.max(valueW, bfm.stringWidth(values[k]));
+        }
+        boolean named = list.size() > 1;
+        int inner = Math.min(maxW - 20, Math.max(bfm.stringWidth(head), (named ? 14 + nameW + 14 : 0) + valueW));
+        int w = inner + 20;
+        int lineH = pfm.getHeight() + 1;
+        int h = 8 + bfm.getHeight() + values.length * lineH + 7;
+        float ex = cx + (float) (r * Math.cos(a));
+        float ey = cy + (float) (r * Math.sin(a));
+        float px = Math.cos(a) >= 0 ? ex - w - 14f : ex + 14f;
+        float py = Math.sin(a) >= 0 ? ey - h - 12f : ey + 12f;
+        px = Math.max(4f, Math.min(getWidth() - w - 4f, px));
+        py = Math.max(4f, Math.min(getHeight() - h - 4f, py));
+        java.awt.geom.RoundRectangle2D.Float box = new java.awt.geom.RoundRectangle2D.Float(px, py, w, h, 12f, 12f);
+        g2.setColor(FColors.withAlpha(FTheme.getInstance().getBackground(), 232));
+        g2.fill(box);
+        g2.setColor(FColors.withAlpha(FTheme.getInstance().getGlassRim(), 170));
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(box);
+        g2.setFont(bold);
+        g2.setColor(ink);
+        g2.drawString(fitLabel(head, bfm, inner), px + 10f, py + 6f + bfm.getAscent());
+        float ty = py + 8f + bfm.getHeight();
+        for (int k = 0; k < values.length; k++) {
+            FRadarSeries s = list.get(shown.get(k).intValue());
+            float base = ty + k * lineH + pfm.getAscent();
+            if (named) {
+                g2.setColor(s.getColor());
+                g2.fill(new Ellipse2D.Float(px + 10f, base - 8f, 8f, 8f));
+                g2.setFont(plain);
+                g2.setColor(effLabelColor());
+                g2.drawString(fitLabel(s.getName(), pfm, inner - 14 - 14 - valueW), px + 24f, base);
+            }
+            g2.setFont(bold);
+            g2.setColor(ink);
+            g2.drawString(values[k], px + 10f + inner - bfm.stringWidth(values[k]), base);
         }
     }
 
@@ -941,7 +1160,7 @@ public class FRadarChart extends JPanel {
 
     private static String formatValue(float v) {
         if (v == Math.floor(v) && !Float.isInfinite(v)) {
-            return String.valueOf((int) v);
+            return String.valueOf((long) v);
         }
         return String.format(java.util.Locale.GERMANY, "%.1f", v);
     }
@@ -985,6 +1204,20 @@ public class FRadarChart extends JPanel {
     public boolean isShowAxisLabels() { return showAxisLabels; }
     public void setShowAxisLabels(boolean showAxisLabels) {
         this.showAxisLabels = showAxisLabels;
+        repaint();
+    }
+
+    /** So viel Rand (in Bildpunkten) bleibt um das Netz fuer die Namen der Achsen; mehr Rand, kleineres Netz, laengere Namen. */
+    public float getAxisLabelSpace() { return axisLabelSpace; }
+    public void setAxisLabelSpace(float axisLabelSpace) {
+        this.axisLabelSpace = Math.max(12f, Math.min(200f, axisLabelSpace));
+        repaint();
+    }
+
+    /** {@code true}: An der ersten Achse stehen die Werte der Ringe. */
+    public boolean isShowRingValues() { return showRingValues; }
+    public void setShowRingValues(boolean showRingValues) {
+        this.showRingValues = showRingValues;
         repaint();
     }
 

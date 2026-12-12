@@ -79,6 +79,12 @@ public class FGravityBubbleChart extends JPanel {
     private Bubble hovered = null;
     private long tickCount = 0;
 
+    // ── Auswahl ──────────────────────────────────────────────────
+    private int[] selected = new int[0];          // Indizes der gewählten Einträge im Model
+    private float unselectedAlpha = 0.42f;        // so blass stehen die übrigen neben einer Auswahl
+    private int pressX, pressY;
+    private final List<FGravityBubbleChartListener> listeners = new ArrayList<FGravityBubbleChartListener>();
+
     // ════════════════════════════════════════════════════════════
     //  CONSTRUCTION
     // ════════════════════════════════════════════════════════════
@@ -136,8 +142,15 @@ public class FGravityBubbleChart extends JPanel {
             public void mousePressed(MouseEvent e) {
                 dragging = true;
                 lastDragX = e.getX(); lastDragY = e.getY();
+                pressX = e.getX(); pressY = e.getY();
             }
-            public void mouseReleased(MouseEvent e) { dragging = false; }
+            public void mouseReleased(MouseEvent e) {
+                dragging = false;
+                // ein Klick ist ein Loslassen fast an derselben Stelle; alles andere war ein Stoß
+                if (Math.abs(e.getX() - pressX) <= 3 && Math.abs(e.getY() - pressY) <= 3) {
+                    handleClick(e.getX(), e.getY());
+                }
+            }
             public void mouseEntered(MouseEvent e) { mouseInside = true; ensureRunning(); }
             public void mouseExited(MouseEvent e) {
                 mouseInside = false; mouseX = -1; mouseY = -1; hovered = null;
@@ -149,6 +162,127 @@ public class FGravityBubbleChart extends JPanel {
 
     private void ensureRunning() {
         if (animated && timer != null && !timer.isRunning()) timer.start();
+    }
+
+    // ════════════════════════════════════════════════════════════
+    //  AUSWAHL
+    // ════════════════════════════════════════════════════════════
+
+    private Bubble bubbleAt(int x, int y) {
+        for (int i = bubbles.size() - 1; i >= 0; i--) {
+            Bubble b = bubbles.get(i);
+            if (b.imploding) continue;
+            float dx = x - b.x, dy = y - b.y;
+            if (dx * dx + dy * dy <= b.radius * b.radius) return b;
+        }
+        return null;
+    }
+
+    private int indexOf(Bubble b) {
+        if (b == null || model == null) return -1;
+        List<FBubbleEntry> entries = model.getEntries();
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) == b.entry) return i;
+        }
+        return -1;
+    }
+
+    private Bubble bubbleOf(int index) {
+        if (model == null || index < 0 || index >= model.getEntryCount()) return null;
+        return byEntry.get(model.getEntry(index));
+    }
+
+    private void handleClick(int x, int y) {
+        int hit = indexOf(bubbleAt(x, y));
+        selected = hit < 0 ? new int[0] : new int[] { hit };
+        repaint();
+        for (FGravityBubbleChartListener l : new ArrayList<FGravityBubbleChartListener>(listeners)) {
+            l.bubbleSelected(this, hit);
+        }
+    }
+
+    private boolean isSelected(Bubble b) {
+        if (selected.length == 0) return false;
+        int i = indexOf(b);
+        for (int s : selected) {
+            if (s == i) return true;
+        }
+        return false;
+    }
+
+    /** Der erste gewählte Eintrag oder -1. */
+    public int getSelectedIndex() {
+        return selected.length == 0 ? -1 : selected[0];
+    }
+
+    /** Alle gewählten Einträge (Indizes im Model). */
+    public int[] getSelectedIndices() {
+        return selected.clone();
+    }
+
+    /**
+     * Hebt Blasen hervor (ohne Angabe: keine), ohne die Zuhörer zu rufen.
+     * Mehrere zugleich sind möglich, etwa alle Blasen einer Zeile.
+     */
+    public void setSelectedIndices(int... indices) {
+        int n = model == null ? 0 : model.getEntryCount();
+        int[] keep = new int[indices == null ? 0 : indices.length];
+        int len = 0;
+        for (int i = 0; indices != null && i < indices.length; i++) {
+            if (indices[i] >= 0 && indices[i] < n) keep[len++] = indices[i];
+        }
+        selected = java.util.Arrays.copyOf(keep, len);
+        repaint();
+    }
+
+    public void addFGravityBubbleChartListener(FGravityBubbleChartListener l) {
+        if (l != null && !listeners.contains(l)) listeners.add(l);
+    }
+
+    public void removeFGravityBubbleChartListener(FGravityBubbleChartListener l) {
+        listeners.remove(l);
+    }
+
+    /** Wo die Blase eines Eintrags gerade schwebt, oder {@code null}, wenn es sie (noch) nicht gibt. */
+    public Point getBubbleCenter(int index) {
+        Bubble b = bubbleOf(index);
+        return b == null ? null : new Point(Math.round(b.x), Math.round(b.y));
+    }
+
+    /** Der Radius, den die Blase eines Eintrags gerade hat; 0, wenn es sie nicht gibt. */
+    public float getBubbleRadius(int index) {
+        Bubble b = bubbleOf(index);
+        return b == null ? 0f : b.radius;
+    }
+
+    /** Test-Hook: derselbe Weg wie ein Mausklick. */
+    public void simulateClickForTest(int x, int y) {
+        handleClick(x, y);
+    }
+
+    /**
+     * Beendet das Aufblasen sofort und lässt die Blasen sich setzen: Alle
+     * stehen in voller Größe, die Physik läuft ein paar hundert Schritte
+     * vor. Gedacht für den Augenblick, in dem die Komponente als Bild gemalt wird.
+     */
+    public void finishAnimation() {
+        for (Iterator<Bubble> it = bubbles.iterator(); it.hasNext();) {
+            Bubble b = it.next();
+            if (b.imploding) {
+                byEntry.remove(b.entry);
+                it.remove();
+                continue;
+            }
+            b.spawnProgress = 1f;
+            b.radius = b.targetRadius;
+        }
+        boolean wasInside = mouseInside;
+        mouseInside = false;
+        boolean running = timer != null && timer.isRunning();
+        for (int i = 0; i < 360; i++) tick();
+        mouseInside = wasInside;
+        if (running && timer != null && !timer.isRunning()) timer.start();
+        repaint();
     }
 
     // ════════════════════════════════════════════════════════════
@@ -450,6 +584,12 @@ public class FGravityBubbleChart extends JPanel {
         Color bottom = b.entry.resolveBottom();
 
         boolean isHover = (b == hovered);
+        boolean isChosen = isSelected(b);
+        Composite beforeBubble = g2.getComposite();
+        if (selected.length > 0 && !isChosen && !isHover) {
+            // neben einer Auswahl treten die übrigen zurück
+            g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0.05f, Math.min(1f, unselectedAlpha))));
+        }
 
         // 1. Soft outer glow
         float glowAlpha = (isHover ? 0.55f : 0.28f) * prog;
@@ -533,6 +673,18 @@ public class FGravityBubbleChart extends JPanel {
         if (showLabels && r > 26 && !b.imploding) {
             paintLabel(g2, b, bx, by, r, prog);
         }
+
+        // 8. Auswahl: ein heller Ring mit etwas Abstand
+        if (isChosen) {
+            float rr = r + Math.max(3f, r * 0.10f);
+            g2.setColor(new Color(255, 255, 255, (int)(235 * prog)));
+            g2.setStroke(new BasicStroke(2.2f));
+            g2.draw(new Ellipse2D.Float(bx - rr, by - rr, rr * 2, rr * 2));
+            g2.setColor(withAlpha(top, (int)(150 * prog)));
+            g2.setStroke(new BasicStroke(1.2f));
+            g2.draw(new Ellipse2D.Float(bx - rr - 3f, by - rr - 3f, rr * 2 + 6f, rr * 2 + 6f));
+        }
+        g2.setComposite(beforeBubble);
     }
 
     private void paintLabel(Graphics2D g2, Bubble b, float bx, float by, float r, float prog) {
@@ -585,7 +737,8 @@ public class FGravityBubbleChart extends JPanel {
     private void paintPopup(Graphics2D g2, Bubble b, int w, int h) {
         String title = b.entry.getLabel();
         String line1 = "Wert: " + formatValue(b.entry.getValue());
-        String line2 = b.entry.getCategory() != null
+        String line2 = b.entry.getGroup() != null ? b.entry.getGroup()
+                     : b.entry.getCategory() != null
                      ? "Kategorie: " + b.entry.getCategory().getLabel()
                      : "Freie Farbe";
 
@@ -701,6 +854,10 @@ public class FGravityBubbleChart extends JPanel {
         for (Bubble b : bubbles) initParticles(b);
         repaint();
     }
+
+    /** So blass (0.05 bis 1) stehen die nicht gewählten Blasen neben einer Auswahl. */
+    public float getUnselectedAlpha() { return unselectedAlpha; }
+    public void setUnselectedAlpha(float v) { unselectedAlpha = Math.max(0.05f, Math.min(1f, v)); repaint(); }
 
     public boolean isShowLabels() { return showLabels; }
     public void setShowLabels(boolean b) { showLabels = b; repaint(); }

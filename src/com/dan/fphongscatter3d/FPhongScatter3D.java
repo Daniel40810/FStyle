@@ -1348,6 +1348,22 @@ public class FPhongScatter3D extends JComponent {
         fireSelected(selectedIndex);
     }
 
+    /** Test-Hook: derselbe Weg wie ein Klick mit der linken Maustaste. */
+    public void simulateClickForTest(int x, int y) {
+        setSelectedIndex(pickAt(x, y));
+    }
+
+    /**
+     * Wo ein Punkt in der letzten Zeichnung liegt, oder {@code null}, wenn er
+     * nicht im Bild ist oder noch nichts gezeichnet wurde.
+     */
+    public java.awt.geom.Point2D.Float getPointLocation(int index) {
+        if (index < 0 || index >= projectedCount || Float.isNaN(screenX[index])) {
+            return null;
+        }
+        return new java.awt.geom.Point2D.Float(screenX[index], screenY[index]);
+    }
+
     /** Der aktuell ausgewählte Punkt, oder {@code null}. */
     public FScatterPoint getSelectedPoint() {
         return selectedIndex >= 0 ? model.getPoint(selectedIndex) : null;

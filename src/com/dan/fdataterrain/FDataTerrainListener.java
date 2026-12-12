@@ -32,4 +32,10 @@ public interface FDataTerrainListener extends EventListener {
      * @param renderMillis  Dauer des Durchlaufs
      */
     void terrainRendered(int triangleCount, long renderMillis);
+
+    /**
+     * Ein Klick neben das Gelände hat die Auswahl aufgehoben. Vorgabe: nichts
+     * tun, damit bestehende Zuhörer unverändert bleiben.
+     */
+    default void selectionCleared() { }
 }
