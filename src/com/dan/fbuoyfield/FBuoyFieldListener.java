@@ -33,4 +33,7 @@ public interface FBuoyFieldListener extends EventListener {
      * @param buoy  Boje oder {@code null}
      */
     void buoyHovered(int index, FBuoy buoy);
+
+    /** Ein Klick aufs Wasser hat die Wahl aufgehoben (siehe {@link FBuoyField#getSelectedIndex()}). */
+    default void selectionCleared() { }
 }

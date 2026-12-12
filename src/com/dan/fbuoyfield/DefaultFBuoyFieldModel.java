@@ -170,6 +170,10 @@ public class DefaultFBuoyFieldModel implements FBuoyFieldModel {
                 if (v < min) min = v;
                 if (v > max) max = v;
             }
+            if (min > max) {
+                min = 0;       // nur Bojen ohne Wert (NaN)
+                max = 1;
+            }
             if (max - min < 1e-9) {
                 max = min + 1; // degenerierter Bereich -> Tiefgangsrampe bleibt definiert
             }

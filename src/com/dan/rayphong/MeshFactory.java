@@ -6,22 +6,160 @@ import java.util.List;
 /** Erzeugt Standard-Meshes. Rein statische Fabrikmethoden. */
 public final class MeshFactory {
 
-    public static Mesh cone(float MAST_RADIUS, float MAST_HEIGHT, int i)
-      {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-      }
-
-    public static Mesh testTube(float tubeRadius, float tubeHeight, int radial, int cap)
-      {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-      }
-
-    public static Mesh frustum(float TOWER_R_BOTTOM, float TOWER_R_TOP, float TOWER_HEIGHT, int i, boolean b, boolean b0)
-      {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-      }
-
     private MeshFactory() {
+    }
+
+    /**
+     * Kegel auf der XZ-Ebene: Grundfläche bei {@code y = 0}, Spitze bei
+     * {@code y = height}, Rotationsachse Y. Die Grundfläche ist geschlossen.
+     *
+     * @param radius   Radius der Grundfläche
+     * @param height   Höhe bis zur Spitze
+     * @param segments Segmente um den Umfang (&gt;= 3)
+     */
+    public static Mesh cone(float radius, float height, int segments) {
+        return frustum(radius, 0f, height, segments, true, false);
+    }
+
+    /**
+     * Kegelstumpf (oder Zylinder, wenn beide Radien gleich sind): untere
+     * Kreisfläche bei {@code y = 0}, obere bei {@code y = height}, Rotationsachse
+     * Y. Der Mantel ist glatt schattiert; seine Normalen stehen senkrecht auf der
+     * schrägen Mantellinie. Deckel haben wie bei {@link #cylinder} eigene,
+     * flache Normalen. Ein Radius von 0 ergibt eine Spitze ohne Deckel.
+     *
+     * @param bottomRadius Radius unten
+     * @param topRadius    Radius oben
+     * @param height       Höhe
+     * @param segments     Segmente um den Umfang (&gt;= 3)
+     * @param bottomCap    {@code true} schließt die untere Fläche
+     * @param topCap       {@code true} schließt die obere Fläche
+     */
+    public static Mesh frustum(float bottomRadius, float topRadius, float height, int segments,
+                               boolean bottomCap, boolean topCap) {
+        int seg = Math.max(3, segments);
+        float rb = Math.max(0f, bottomRadius);
+        float rt = Math.max(0f, topRadius);
+
+        List<Vec3> positions = new ArrayList<Vec3>();
+        List<Vec3> normals = new ArrayList<Vec3>();
+        List<Vec2> uvs = new ArrayList<Vec2>();
+        List<Integer> faces = new ArrayList<Integer>();
+
+        // Mantelnormale: senkrecht zur Mantellinie, die von (rb, 0) nach (rt, height) läuft
+        float ny = rb - rt;
+        float nr = height;
+        float len = (float) Math.sqrt(ny * ny + nr * nr);
+        if (len < 1e-6f) {
+            ny = 0f;
+            nr = 1f;
+            len = 1f;
+        }
+        ny /= len;
+        nr /= len;
+
+        // Zeile 0 = oben, Zeile 1 = unten, wie bei cylinder()
+        for (int i = 0; i <= 1; i++) {
+            float y = (i == 0) ? height : 0f;
+            float r = (i == 0) ? rt : rb;
+            for (int j = 0; j <= seg; j++) {
+                float u = (float) j / seg;
+                float theta = (float) (u * 2 * Math.PI);
+                float cx = (float) Math.cos(theta);
+                float cz = (float) Math.sin(theta);
+                positions.add(new Vec3(cx * r, y, cz * r));
+                normals.add(new Vec3(cx * nr, ny, cz * nr));
+                uvs.add(new Vec2(u, (float) i));
+            }
+        }
+        int rowLen = seg + 1;
+        for (int j = 0; j < seg; j++) {
+            int a = j;
+            int c = a + 1;
+            int b = a + rowLen;
+            int d = b + 1;
+            if (rt > 0f) {        // oben in einem Punkt: dieses Dreieck hätte keine Fläche
+                faces.add(a);
+                faces.add(c);
+                faces.add(b);
+            }
+            if (rb > 0f) {        // unten in einem Punkt: ebenso
+                faces.add(c);
+                faces.add(d);
+                faces.add(b);
+            }
+        }
+        if (topCap && rt > 0f) {
+            addCap(positions, normals, uvs, faces, rt, height, seg, true);
+        }
+        if (bottomCap && rb > 0f) {
+            addCap(positions, normals, uvs, faces, rb, 0f, seg, false);
+        }
+        return toMesh(positions, normals, uvs, faces);
+    }
+
+    /**
+     * Reagenzglas: halbkugeliger Boden, dessen tiefster Punkt bei {@code y = 0}
+     * liegt, darüber ein zylindrischer Mantel bis {@code y = height}; oben offen.
+     * Rotationsachse Y, Normalen nach außen, glatt schattiert.
+     *
+     * @param radius   Radius des Glases
+     * @param height   Gesamthöhe vom tiefsten Punkt bis zum Rand (mindestens {@code radius})
+     * @param radial   Segmente um den Umfang (&gt;= 3)
+     * @param cap      Ringe der Bodenhalbkugel (&gt;= 1)
+     */
+    public static Mesh testTube(float radius, float height, int radial, int cap) {
+        int seg = Math.max(3, radial);
+        int rings = Math.max(1, cap);
+        float r = Math.max(1e-4f, radius);
+        float h = Math.max(r, height);
+
+        List<Vec3> positions = new ArrayList<Vec3>();
+        List<Vec3> normals = new ArrayList<Vec3>();
+        List<Vec2> uvs = new ArrayList<Vec2>();
+        List<Integer> faces = new ArrayList<Integer>();
+
+        // Profil von oben nach unten: {y, Ringradius, Normale y, Normale radial}
+        List<float[]> profile = new ArrayList<float[]>();
+        profile.add(new float[] {h, r, 0f, 1f});
+        for (int k = 0; k <= rings; k++) {
+            double phi = Math.PI / 2 * k / rings;              // 0 am Äquator, π/2 am Boden
+            float s = (float) Math.sin(phi);
+            float c = (float) Math.cos(phi);
+            profile.add(new float[] {r - r * s, r * c, -s, c});
+        }
+
+        int rowLen = seg + 1;
+        for (int i = 0; i < profile.size(); i++) {
+            float[] p = profile.get(i);
+            for (int j = 0; j <= seg; j++) {
+                float u = (float) j / seg;
+                float theta = (float) (u * 2 * Math.PI);
+                float cx = (float) Math.cos(theta);
+                float cz = (float) Math.sin(theta);
+                positions.add(new Vec3(cx * p[1], p[0], cz * p[1]));
+                normals.add(new Vec3(cx * p[3], p[2], cz * p[3]));
+                uvs.add(new Vec2(u, 1f - p[0] / h));
+            }
+        }
+        for (int i = 0; i < profile.size() - 1; i++) {
+            boolean point = profile.get(i + 1)[1] < 1e-5f;
+            for (int j = 0; j < seg; j++) {
+                int a = i * rowLen + j;
+                int c = a + 1;
+                int b = a + rowLen;
+                int d = b + 1;
+                faces.add(a);
+                faces.add(c);
+                faces.add(b);
+                if (!point) {
+                    faces.add(c);
+                    faces.add(d);
+                    faces.add(b);
+                }
+            }
+        }
+        return toMesh(positions, normals, uvs, faces);
     }
 
     /**

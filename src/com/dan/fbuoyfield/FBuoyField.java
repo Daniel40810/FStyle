@@ -70,7 +70,9 @@ import java.util.Map;
  * <p><b>Die drei Datenkanäle:</b></p>
  * <ul>
  *   <li><b>Tiefgang</b> &mdash; {@link FBuoy#getValue()}. Schwer beladene Bojen
- *       liegen tiefer im Wasser, leichte tänzeln obenauf.</li>
+ *       liegen tiefer im Wasser, leichte tänzeln obenauf; ohne Wert
+ *       ({@code NaN}) liegt eine Boje ganz oben. Linear oder logarithmisch
+ *       ({@link #setLogScale(boolean)}).</li>
  *   <li><b>Farbe</b> &mdash; {@link FBuoy#getCategory()}. Kategorien bekommen
  *       automatisch Farben aus der Feldrampe.</li>
  *   <li><b>Blinkkennung</b> &mdash; {@link FBuoy#getRhythm()}. Vom ruhigen
@@ -85,12 +87,16 @@ import java.util.Map;
  *
  * <p><b>Bedienung:</b> Ziehen schwenkt die Kamera um das Feld, Mausrad zoomt,
  * Hover lässt eine Boje aufleuchten und öffnet ein auf die Canvas gemaltes
- * Glas-Popup, Klick feuert {@link FBuoyFieldListener#buoySelected}.</p>
+ * Glas-Popup, Klick wählt eine Boje (Ring und Name, {@link #getSelectedIndex()})
+ * und feuert {@link FBuoyFieldListener#buoySelected}; ein Klick aufs Wasser hebt
+ * die Wahl auf ({@link FBuoyFieldListener#selectionCleared}).</p>
  *
  * <p><b>Performance:</b> Genau ein 16&nbsp;ms-{@link Timer}. Die interne
  * Renderauflösung regelt sich adaptiv auf ein Zeitbudget ein;
  * {@link #setRenderScale(float)} setzt die Obergrenze,
- * {@link #setWaterResolution(int)} die Netzfeinheit.</p>
+ * {@link #setWaterResolution(int)} die Netzfeinheit, {@link #setFrameRate(int)}
+ * die Zahl der Durchläufe je Sekunde. Solange die Komponente nicht zu sehen ist,
+ * rendert sie nicht.</p>
  *
  * @author com.dan
  */
@@ -187,6 +193,8 @@ public class FBuoyField extends JComponent {
     // ------------------------------------------------------------ Verhalten
 
     private boolean animated = true;
+    private int frameRate = 60;
+    private boolean logScale;
     private boolean interactive = true;
     private boolean showTooltip = true;
     private float renderScale = 0.85f;
@@ -224,6 +232,8 @@ public class FBuoyField extends JComponent {
     private transient float hoverProgress;
     private transient int mouseX = -1;
     private transient int mouseY = -1;
+    private transient int selectedIndex = -1;
+    private transient long lastFrameNanos;
 
     private final transient List<FBuoyFieldListener> listeners = new ArrayList<FBuoyFieldListener>();
 
@@ -322,6 +332,7 @@ public class FBuoyField extends JComponent {
         this.model.addPropertyChangeListener(modelListener);
         this.categoryIndex = null;
         hoverIndex = -1;
+        selectedIndex = -1;
         markDirty();
     }
 
@@ -676,6 +687,101 @@ public class FBuoyField extends JComponent {
         return hoverIndex;
     }
 
+    public int getFrameRate() { return frameRate; }
+
+    /**
+     * Höchstens so viele 3D-Durchläufe je Sekunde (1..60). Weniger spart CPU;
+     * die See läuft dann etwas ruckiger, die Blinkkennungen bleiben im Takt.
+     */
+    public void setFrameRate(int fps) {
+        this.frameRate = Math.max(1, Math.min(60, fps));
+    }
+
+    public boolean isLogScale() { return logScale; }
+
+    /**
+     * Tiefgang logarithmisch statt linear: Bei Werten über mehrere
+     * Größenordnungen (Zeilen einer Tabelle, Dateigrößen) liegen kleine Bojen
+     * dann nicht alle gleich hoch. Erwartet Werte ab 0.
+     */
+    public void setLogScale(boolean logScale) {
+        this.logScale = logScale;
+        markDirty();
+    }
+
+    /** Index der gewählten Boje oder -1. */
+    public int getSelectedIndex() {
+        return selectedIndex;
+    }
+
+    /**
+     * Wählt eine Boje (ein Ring auf dem Wasser und ihr Name über der Laterne)
+     * oder hebt die Wahl mit -1 auf. Meldet nichts an die Zuhörer.
+     */
+    public void setSelectedIndex(int index) {
+        int i = index >= 0 && index < model.getBuoyCount() ? index : -1;
+        if (i != selectedIndex) {
+            selectedIndex = i;
+            markDirty();
+        }
+    }
+
+    /**
+     * Ein Punkt auf einer Boje, wie sie der letzte Durchlauf gezeichnet hat:
+     * die Mitte zwischen Wasserlinie und Laterne, wenn dort keine nähere Boje
+     * davor liegt, sonst die Laterne oder die Wasserlinie. {@code null}, wenn
+     * sie nicht im Bild ist oder noch nicht gezeichnet wurde.
+     */
+    public java.awt.Point getBuoyLocation(int index) {
+        ScreenBuoy sb = findScreenBuoy(index);
+        if (sb == null) {
+            return null;
+        }
+        java.awt.Point[] tries = {
+            new java.awt.Point(Math.round((sb.bodyX + sb.lampX) / 2f), Math.round((sb.bodyY + sb.lampY) / 2f)),
+            new java.awt.Point(Math.round(sb.lampX), Math.round(sb.lampY)),
+            new java.awt.Point(Math.round(sb.bodyX), Math.round(sb.bodyY))};
+        for (java.awt.Point p : tries) {
+            if (pickBuoy(p.x, p.y) == index) {
+                return p;
+            }
+        }
+        return tries[0];
+    }
+
+    /** Nur für Tests: ein Klick an dieser Stelle, wie ihn die Maus auslöst. */
+    public void simulateClickForTest(int x, int y) {
+        click(x, y);
+    }
+
+    private void click(int x, int y) {
+        int idx = pickBuoy(x, y);
+        if (idx >= 0) {
+            setSelectedIndex(idx);
+            fireBuoySelected(idx, model.getBuoy(idx));
+        } else if (selectedIndex >= 0) {
+            setSelectedIndex(-1);
+            fireSelectionCleared();
+        }
+    }
+
+    /** Tiefgang 0..1 eines Werts zwischen kleinstem und größtem Wert des Models. */
+    private float normOf(double value, double min, double max) {
+        if (Double.isNaN(value)) {
+            return 0f;          // ohne Wert: die Boje liegt obenauf
+        }
+        double v = value;
+        double lo = min;
+        double hi = max;
+        if (logScale) {
+            v = Math.log10(1 + Math.max(0, v));
+            lo = Math.log10(1 + Math.max(0, lo));
+            hi = Math.log10(1 + Math.max(0, hi));
+        }
+        double span = (hi - lo) > 1e-9 ? (hi - lo) : 1.0;
+        return clamp((float) ((v - lo) / span), 0f, 1f);
+    }
+
     /** Laufende Wellenzeit in Sekunden. */
     public float getWaveTime() {
         return waveTime;
@@ -707,6 +813,15 @@ public class FBuoyField extends JComponent {
 
     private void tick() {
         long now = System.nanoTime();
+        if (!isShowing()) {
+            // verdeckt (etwa ein Reiter im Hintergrund): keine 3D-Durchläufe, die niemand sieht
+            lastTickNanos = now;
+            return;
+        }
+        if (frameRate < 60 && now - lastFrameNanos < 1_000_000_000L / frameRate) {
+            return;
+        }
+        lastFrameNanos = now;
         float dt = (float) ((now - lastTickNanos) / 1e9);
         lastTickNanos = now;
         if (dt <= 0 || dt > 0.25f) {
@@ -808,18 +923,20 @@ public class FBuoyField extends JComponent {
 
         double min = model.getMinValue();
         double max = model.getMaxValue();
-        double span = (max - min) > 1e-9 ? (max - min) : 1.0;
 
         int triangles = 0;
         for (int i = 0; i < n; i++) {
             FBuoy b = model.getBuoy(i);
-            float norm = clamp((float) ((b.getValue() - min) / span), 0f, 1f);
+            float norm = normOf(b.getValue(), min, max);
             Mat4 place = placementOf(b, norm);
             float s = buoyScale * b.getScale();
 
             Color base = colorFor(b, i);
             boolean hot = (i == hoverIndex);
             float heat = hot ? hoverProgress : 0f;
+            if (i == selectedIndex) {
+                heat = Math.max(heat, 0.55f);
+            }
 
             // Schwimmkörper
             Color bodyColor = (heat > 0.01f) ? FColors.lighten(base, 0.30f * heat) : base;
@@ -965,9 +1082,11 @@ public class FBuoyField extends JComponent {
 
 
     private void adjustAdaptiveScale(long millis) {
-        if (millis > RENDER_BUDGET_MS * 1.6f) {
+        // Bei weniger Durchläufen je Sekunde darf jeder länger dauern
+        float budget = frameRate >= 60 ? RENDER_BUDGET_MS : Math.min(40f, 600f / frameRate);
+        if (millis > budget * 1.6f) {
             adaptiveScale = Math.max(0.35f, adaptiveScale * 0.88f);
-        } else if (millis < RENDER_BUDGET_MS * 0.55f && adaptiveScale < 1f) {
+        } else if (millis < budget * 0.55f && adaptiveScale < 1f) {
             adaptiveScale = Math.min(1f, adaptiveScale * 1.06f);
         }
     }
@@ -995,11 +1114,10 @@ public class FBuoyField extends JComponent {
         }
         double min = model.getMinValue();
         double max = model.getMaxValue();
-        double span = (max - min) > 1e-9 ? (max - min) : 1.0;
 
         for (int i = 0; i < n; i++) {
             FBuoy b = model.getBuoy(i);
-            float norm = clamp((float) ((b.getValue() - min) / span), 0f, 1f);
+            float norm = normOf(b.getValue(), min, max);
             float s = buoyScale * b.getScale();
             Mat4 place = placementOf(b, norm);
 
@@ -1124,6 +1242,47 @@ public class FBuoyField extends JComponent {
                 paintLamp(g2, sb, heat);
             }
         }
+        ScreenBuoy sel = findScreenBuoy(selectedIndex);
+        if (sel != null) {
+            paintSelection(g2, sel);
+        }
+    }
+
+    /** Die gewählte Boje: ein Ring auf dem Wasser und ihr Name über der Laterne. */
+    private void paintSelection(Graphics2D g2, ScreenBuoy sb) {
+        FTheme theme = FTheme.getInstance();
+        Graphics2D gg = (Graphics2D) g2.create();
+        try {
+            float rr = sb.radius * 2.3f;
+            Color ring = FColors.lighten(sb.color, 0.55f);
+            gg.setStroke(new BasicStroke(2.2f));
+            gg.setColor(FColors.withAlpha(ring, 230));
+            gg.draw(new Ellipse2D.Float(sb.bodyX - rr, sb.bodyY - rr * 0.40f, rr * 2, rr * 0.80f));
+            gg.setStroke(new BasicStroke(1f));
+            gg.setColor(FColors.withAlpha(ring, 110));
+            float r2 = rr * 1.35f;
+            gg.draw(new Ellipse2D.Float(sb.bodyX - r2, sb.bodyY - r2 * 0.40f, r2 * 2, r2 * 0.80f));
+
+            String name = sb.buoy.displayName();
+            if (name != null && !name.isEmpty()) {
+                gg.setFont(theme.getFont(FFontRole.CAPTION).deriveFont(Font.BOLD));
+                FontMetrics fm = gg.getFontMetrics();
+                int tw = fm.stringWidth(name);
+                float bw = tw + 14;
+                float bh = fm.getHeight() + 4;
+                float bx = clamp(sb.lampX - bw / 2f, 4, Math.max(4, getWidth() - bw - 4));
+                float by = Math.max(4, sb.lampY - sb.radius * 1.2f - bh - 6);
+                RoundRectangle2D.Float pill = new RoundRectangle2D.Float(bx, by, bw, bh, bh, bh);
+                gg.setColor(FColors.withAlpha(FColors.darken(theme.getBackground(), 0.1f), 225));
+                gg.fill(pill);
+                gg.setColor(FColors.withAlpha(ring, 200));
+                gg.draw(pill);
+                gg.setColor(theme.getText());
+                gg.drawString(name, bx + 7, by + 2 + fm.getAscent());
+            }
+        } finally {
+            gg.dispose();
+        }
     }
 
     private void paintLamp(Graphics2D g2, ScreenBuoy sb, float heat) {
@@ -1164,7 +1323,8 @@ public class FBuoyField extends JComponent {
 
         String title = b.displayName();
         String unit = model.getValueUnit();
-        String value = VALUE_FORMAT.format(b.getValue()) + (unit != null && !unit.isEmpty() ? " " + unit : "");
+        String value = Double.isNaN(b.getValue()) ? "kein Wert"
+                : VALUE_FORMAT.format(b.getValue()) + (unit != null && !unit.isEmpty() ? " " + unit : "");
 
         List<String> lines = new ArrayList<String>(4);
         lines.add(value);
@@ -1267,10 +1427,7 @@ public class FBuoyField extends JComponent {
                 dragging = false;
                 dragStart = null;
                 if (wasClick) {
-                    int idx = pickBuoy(e.getX(), e.getY());
-                    if (idx >= 0) {
-                        fireBuoySelected(idx, model.getBuoy(idx));
-                    }
+                    click(e.getX(), e.getY());
                 }
             }
 
@@ -1484,6 +1641,12 @@ public class FBuoyField extends JComponent {
     private void fireBuoySelected(int index, FBuoy b) {
         for (int i = 0; i < listeners.size(); i++) {
             listeners.get(i).buoySelected(index, b);
+        }
+    }
+
+    private void fireSelectionCleared() {
+        for (int i = 0; i < listeners.size(); i++) {
+            listeners.get(i).selectionCleared();
         }
     }
 
