@@ -212,6 +212,12 @@ public final class FFileChooserSmokeTest {
         List<FFileEntry> w = FFileListing.roots();
         check("Laufwerke: mindestens eines, als Ordner und Laufwerk", !w.isEmpty() && w.stream().allMatch(e -> e.drive()
                 && e.directory() && e.kind() == FFileKind.DRIVE));
+        // in den Orten ist wenig Platz: gekürzt darf der Name werden, der Buchstabe nicht
+        check("Laufwerk in den Orten: der Buchstabe zuerst („C: Lokaler Datenträger“), ohne Buchstaben der Name",
+                FFileListing.driveLabel("Lokaler Datenträger (C:)", new File("C:\\")).equals("C: Lokaler Datenträger")
+                        && FFileListing.driveLabel("Elements (D:)", new File("D:\\")).equals("D: Elements")
+                        && FFileListing.driveLabel("C:\\", new File("C:\\")).equals("C:") && FFileListing.driveLabel("",
+                                new File("E:\\")).equals("E:") && FFileListing.driveLabel("/", new File("/")).equals("/"));
     }
 
     private static void testResolve() {

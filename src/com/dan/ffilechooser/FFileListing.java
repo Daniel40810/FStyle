@@ -125,6 +125,21 @@ final class FFileListing {
     }
 
     /** Die Laufwerke, mit dem Namen, den das System nennt („Daten (D:)“), und ihrer Größe. */
+    /**
+     * Der Name eines Laufwerks für schmale Stellen wie die Orte: der Buchstabe zuerst – „C: Lokaler Datenträger“ statt
+     * „Lokaler Datenträger (C:)“. Wird der Name gekürzt, fällt so der Rest weg und nicht der Buchstabe.
+     */
+    static String driveLabel(String name, File root) {
+        String p = root.getPath();
+        if (p.length() < 2 || p.charAt(1) != ':' || !Character.isLetter(p.charAt(0))) {
+            return name;
+        }
+        String buchstabe = p.substring(0, 2);
+        String rest = name == null ? "" : name.replace("(" + buchstabe + ")", "").trim();
+        return rest.isEmpty() || rest.equalsIgnoreCase(buchstabe) || rest.equalsIgnoreCase(p) ? buchstabe : buchstabe + " "
+                + rest;
+    }
+
     static List<FFileEntry> roots() {
         List<FFileEntry> l = new ArrayList<>();
         File[] w = File.listRoots();

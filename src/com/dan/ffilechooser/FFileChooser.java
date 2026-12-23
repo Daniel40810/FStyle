@@ -1136,7 +1136,7 @@ public final class FFileChooser extends FDialog {
         l.add(FFilePlaces.Item.header("Laufwerke"));
         l.add(FFilePlaces.Item.place(FFilePathBar.COMPUTER, null, FFileGlyphs.Place.COMPUTER));
         for (FFileEntry e : laufwerke) {
-            l.add(FFilePlaces.Item.place(e.name(), e.file(), FFileGlyphs.Place.DRIVE));
+            l.add(FFilePlaces.Item.place(FFileListing.driveLabel(e.name(), e.file()), e.file(), FFileGlyphs.Place.DRIVE));
         }
         if (!zuletzt.isEmpty()) {
             l.add(FFilePlaces.Item.header("Zuletzt"));

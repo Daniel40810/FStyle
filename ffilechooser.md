@@ -76,7 +76,8 @@ Paketintern: `FFileListing` (liest Ordner), `FFileEntry`, `FFileKind`, `FFileGly
 ## Was der Dialog kann
 
 **Orte** links: Benutzerordner, Desktop, Dokumente, Downloads, Bilder, Musik, Videos (soweit vorhanden), darunter
-die Laufwerke und die zuletzt benutzten Ordner. Eigene Einträge kommen mit `place(…)` dazu.
+die Laufwerke und die zuletzt benutzten Ordner. Laufwerke stehen mit dem Buchstaben voran („C: Lokaler Datenträger“),
+damit beim Kürzen nicht der Buchstabe wegfällt. Eigene Einträge kommen mit `place(…)` dazu.
 
 **Pfad** als Brotkrumen: Klick auf einen Abschnitt geht dorthin. Klick neben die Abschnitte oder `Strg+L` macht
 ein Eingabefeld daraus; `Enter` geht zum getippten Pfad, `Esc` lässt es.
@@ -222,8 +223,8 @@ verwendbar, siehe [`ficon.md`](ficon.md).
 ## Demo und Test
 
 - `com.dan.ffilechooser.FFileChooserDemo` – vier Knöpfe, Themenwahl, Protokoll der Ergebnisse.
-- `com.dan.ffilechooser.FFileChooserSmokeTest` – 125 Prüfungen in einem eigenen Temp-Baum (Filter, Lesen,
+- `com.dan.ffilechooser.FFileChooserSmokeTest` – 126 Prüfungen in einem eigenen Temp-Baum (Filter, Lesen,
   Sortieren, Navigieren, Namensfeld, Speichern mit Endung und Rückfrage, Mehrfachwahl, Merken, Vorschau,
-  Styler, alte Aufrufe). Endet mit `OK — 125 Prüfungen bestanden.`
+  Styler, alte Aufrufe). Endet mit `OK — 126 Prüfungen bestanden.`
 
 Beide liegen wie die übrigen Demos und SmokeTests neben der Komponente in `src`.
