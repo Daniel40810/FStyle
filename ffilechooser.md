@@ -199,7 +199,7 @@ Weitere Setter: `setCurrentDirectory`, `setSelectedFile`, `setFilter`, `setMulti
 ```java
 FFileFilter.of("SQL-Skript", "sql")            // „SQL-Skript (*.sql)“
 FFileFilter.of("Bilder", "png", "jpg", "gif")
-FFileFilter.images()                           // die Bildformate, die Java liest
+FFileFilter.images()                           // png, jpg, jpeg, gif, bmp
 FFileFilter.pattern("proto*.md")               // Muster mit * und ?
 FFileFilter.ALL_FILES
 ```
