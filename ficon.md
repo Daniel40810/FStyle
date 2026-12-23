@@ -52,6 +52,10 @@ Eigene Symbole = dieses Interface implementieren. Antialiasing ist beim Aufruf s
 | `MAXIMIZE` | Maximieren | Fenster-Box (FFrame-Taskbar) |
 | `RESTORE` | Wiederherstellen | Doppel-Fenster (FFrame-Taskbar) |
 | `CAT` | Katze | Katzenkopf (App-Logo) |
+| `FOLDER` | Ordner | Ordner mit Reiter |
+| `FILE` | Datei | Blatt mit Eselsohr und Zeilen |
+| `DRIVE` | Laufwerk | Flaches Gehäuse mit Anzeige-LED und Lüftungsschlitzen |
+| `HOME` | Benutzerordner | Haus mit Tür |
 
 API:
 ```java

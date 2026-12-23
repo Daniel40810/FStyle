@@ -192,6 +192,9 @@ Repositories, Spatial, Raster, Volltextsuche und Farbpaletten-Verwaltung.
 <tr>
 <td align="center" colspan="3"><img src="docs/images/gallery/FDataStreamDemo.png" alt="FDataStream" width="60%"><br><b>FDataStream</b><br><sub>Kapsel-Tabelle als verspielte Alternative zu <code>JTable</code></sub></td>
 </tr>
+<tr>
+<td align="center" colspan="3"><img src="docs/images/gallery/FFileChooser.png" alt="FFileChooser" width="70%"><br><b>FFileChooser</b><br><sub>Dateidialog mit Orten, Brotkrumen-Pfad, sortierbarer Liste und Vorschau – siehe <a href="ffilechooser.md"><code>ffilechooser.md</code></a></sub></td>
+</tr>
 </table>
 
 ### RayPhong – der eingebaute Software-Renderer
@@ -471,6 +474,7 @@ Alle Properties, `FColors`-Hilfen und `FComponentStyler` sind in [`ftheme.md`](f
 |---|---|
 | [`ftheme.md`](ftheme.md) | Zentrale Stil-Registry `FTheme`: Farben, Typografie, Animation, Geometrie, Live-Umschaltung |
 | [`ficon.md`](ficon.md) | Icon-System `com.dan.ficons`: eigene Glyphs, `FIconComponent`, Palette-Icons |
+| [`ffilechooser.md`](ffilechooser.md) | Dateidialog `FFileChooser`: Kette, Merken, eigene Vorschauen, Styler, Tasten |
 | [`Shadow.md`](Shadow.md) | `FShadow`: Schatten-Renderer mit Cache (Soft, Hard, Glow, Inner) |
 | [`fdal.md`](fdal.md) | Datenzugriffsschicht FDAL: `FSql`, Pool, Transaktionen, Repositories |
 | [`fdal.color.md`](fdal.color.md) | Farbpaletten-Verwaltung (ColorAdmin) in der Datenbank |

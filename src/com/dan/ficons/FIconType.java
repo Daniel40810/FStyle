@@ -778,6 +778,121 @@ public enum FIconType implements FIcon
             g2.draw(new Arc2D.Float(d * 0.5f - handleR, top - handleR * 1.3f, handleR * 2, handleR * 1.6f, 0, 180, Arc2D.OPEN));
             g2.fillOval((int)(d * 0.5f - d * 0.035f), (int)(top + h * 0.35f), (int)(d * 0.07f), (int)(d * 0.07f));
         }
+    }
+    ,
+    FOLDER("Ordner"){
+
+        @Override
+        public void paintGlyph(Graphics2D g2, int dim) {
+            float d = dim, pad = d * 0.13f, w = d - 2.0f * pad;
+            float top = d * 0.24f, tabH = d * 0.12f, bodyY = top + tabH, bodyH = d * 0.80f - bodyY;
+            float r = d * 0.10f;
+            // Rueckwand mit Reiter (dunkler), davor die Klappe im Liquid-Verlauf
+            Path2D.Float back = new Path2D.Float();
+            back.moveTo(pad, bodyY + r);
+            back.lineTo(pad, top + r * 0.6f);
+            back.quadTo(pad, top, pad + r * 0.6f, top);
+            back.lineTo(pad + w * 0.36f, top);
+            back.lineTo(pad + w * 0.47f, bodyY);
+            back.lineTo(pad + w - r * 0.6f, bodyY);
+            back.quadTo(pad + w, bodyY, pad + w, bodyY + r * 0.6f);
+            back.lineTo(pad + w, bodyY + r);
+            back.closePath();
+            g2.setColor(FIconPaint.alpha(FIconPaint.TURQUOISE.darker(), 235));
+            g2.fill(back);
+            RoundRectangle2D.Float front = new RoundRectangle2D.Float(pad, bodyY + d * 0.05f, w, bodyH - d * 0.05f, r, r);
+            g2.setPaint(FIconPaint.liquid(pad, bodyY, w, bodyH));
+            g2.fill(front);
+            FIconType.clipShine(g2, front, pad, bodyY + d * 0.05f, w, bodyH);
+            FIconPaint.rim(g2, front, Math.max(1.0f, d * 0.04f));
+        }
+    }
+    ,
+    FILE("Datei"){
+
+        @Override
+        public void paintGlyph(Graphics2D g2, int dim) {
+            float d = dim, padX = d * 0.22f, padY = d * 0.12f, w = d - 2.0f * padX, h = d - 2.0f * padY;
+            float ear = w * 0.36f, r = d * 0.06f;
+            // Blatt mit umgeknickter Ecke oben rechts
+            Path2D.Float sheet = new Path2D.Float();
+            sheet.moveTo(padX + r, padY);
+            sheet.lineTo(padX + w - ear, padY);
+            sheet.lineTo(padX + w, padY + ear);
+            sheet.lineTo(padX + w, padY + h - r);
+            sheet.quadTo(padX + w, padY + h, padX + w - r, padY + h);
+            sheet.lineTo(padX + r, padY + h);
+            sheet.quadTo(padX, padY + h, padX, padY + h - r);
+            sheet.lineTo(padX, padY + r);
+            sheet.quadTo(padX, padY, padX + r, padY);
+            sheet.closePath();
+            g2.setPaint(FIconPaint.liquid(padX, padY, w, h));
+            g2.fill(sheet);
+            FIconType.clipShine(g2, sheet, padX, padY, w, h);
+            FIconPaint.rim(g2, sheet, Math.max(1.0f, d * 0.04f));
+            Path2D.Float fold = new Path2D.Float();
+            fold.moveTo(padX + w - ear, padY);
+            fold.lineTo(padX + w - ear, padY + ear);
+            fold.lineTo(padX + w, padY + ear);
+            fold.closePath();
+            g2.setColor(FIconPaint.alpha(FIconPaint.INK, 170));
+            g2.fill(fold);
+            // drei Textzeilen
+            g2.setColor(FIconPaint.alpha(FIconPaint.INK, 215));
+            g2.setStroke(FIconType.round(Math.max(1.0f, d * 0.055f)));
+            for (int i = 0; i < 3; ++i) {
+                float y = padY + h * (0.52f + 0.15f * i);
+                g2.draw(new Line2D.Float(padX + w * 0.22f, y, padX + w * (i == 2 ? 0.58f : 0.78f), y));
+            }
+        }
+    }
+    ,
+    DRIVE("Laufwerk"){
+
+        @Override
+        public void paintGlyph(Graphics2D g2, int dim) {
+            float d = dim, pad = d * 0.12f, w = d - 2.0f * pad, h = d * 0.36f, y = d * 0.34f, r = d * 0.12f;
+            // flaches Gehaeuse mit Anzeige-LED und Lueftungsschlitzen
+            RoundRectangle2D.Float box = new RoundRectangle2D.Float(pad, y, w, h, r, r);
+            g2.setPaint(FIconPaint.liquid(pad, y, w, h));
+            g2.fill(box);
+            FIconType.clipShine(g2, box, pad, y, w, h);
+            FIconPaint.rim(g2, box, Math.max(1.0f, d * 0.04f));
+            g2.setColor(FIconPaint.alpha(FIconPaint.INK, 205));
+            g2.setStroke(FIconType.round(Math.max(1.0f, d * 0.05f)));
+            float ly = y + h * 0.62f;
+            g2.draw(new Line2D.Float(pad + w * 0.14f, ly, pad + w * 0.52f, ly));
+            float led = Math.max(2.0f, d * 0.09f);
+            g2.setColor(FIconPaint.INK);
+            g2.fill(new Ellipse2D.Float(pad + w * 0.80f - led / 2.0f, ly - led / 2.0f, led, led));
+        }
+    }
+    ,
+    HOME("Benutzerordner"){
+
+        @Override
+        public void paintGlyph(Graphics2D g2, int dim) {
+            float d = dim, cx = d / 2.0f, pad = d * 0.13f;
+            float roofTop = d * 0.15f, eaves = d * 0.48f, bottom = d * 0.84f;
+            float wallL = d * 0.23f, wallR = d * 0.77f;
+            // Haus: Dach und Wand als eine Form, die Tuer als Aussparung
+            Path2D.Float house = new Path2D.Float();
+            house.moveTo(cx, roofTop);
+            house.lineTo(d - pad, eaves);
+            house.lineTo(wallR, eaves);
+            house.lineTo(wallR, bottom);
+            house.lineTo(wallL, bottom);
+            house.lineTo(wallL, eaves);
+            house.lineTo(pad, eaves);
+            house.closePath();
+            g2.setPaint(FIconPaint.liquid(pad, roofTop, d - 2.0f * pad, bottom - roofTop));
+            g2.fill(house);
+            FIconType.clipShine(g2, house, pad, roofTop, d - 2.0f * pad, bottom - roofTop);
+            FIconPaint.rim(g2, house, Math.max(1.0f, d * 0.04f));
+            float dw = d * 0.17f, dh = d * 0.24f;
+            g2.setColor(FIconPaint.DARK_HOLE);
+            g2.fill(new RoundRectangle2D.Float(cx - dw / 2.0f, bottom - dh, dw, dh + 1.0f, d * 0.05f, d * 0.05f));
+        }
     };
 
     private final String label;
