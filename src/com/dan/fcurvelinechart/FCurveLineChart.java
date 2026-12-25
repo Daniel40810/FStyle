@@ -9,10 +9,10 @@ import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.Stroke;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
@@ -447,11 +447,11 @@ public class FCurveLineChart extends JPanel {
         g2.setStroke(new BasicStroke(1.4f));
         g2.draw(new RoundRectangle2D.Double(2, 2, w - 5, h - 5, arc, arc));
         // Glanz oben
-        Area clip = new Area(body);
-        g2.setClip(clip);
+        Shape oldClip = g2.getClip();
+        g2.clip(body);
         g2.setPaint(new GradientPaint(0, 2, glassHighlight, 0, h / 3f, new Color(255, 255, 255, 0)));
         g2.fillRect(2, 2, w - 4, h / 3);
-        g2.setClip(null);
+        g2.setClip(oldClip);
     }
 
     private void drawGrid(Graphics2D g2, FontMetrics fm, Rectangle2D plot, double[] axis) {

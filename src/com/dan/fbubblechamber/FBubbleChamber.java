@@ -704,7 +704,7 @@ public class FBubbleChamber extends JPanel {
 
         // 5) Linker Glanzstreifen (obere linke Viertelkreis-Fläche)
         Shape savedClip = g2.getClip();
-        g2.setClip(new Ellipse2D.Double(ix, iy, id, id));
+        g2.clip(new Ellipse2D.Double(ix, iy, id, id));
         int glowW = (int)(r * 0.5);
         int glowH = (int)(r * 0.55);
         GradientPaint shine = new GradientPaint(

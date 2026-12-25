@@ -172,7 +172,8 @@ public class FRadioButton extends JRadioButton {
             Shape innerClip = new Ellipse2D.Float(
                 cx - circleSize / 2f + 2, cy - circleSize / 2f + 2,
                 circleSize - 4f,          circleSize - 4f);
-            g2.setClip(innerClip);
+            Shape oldClip = g2.getClip();
+            g2.clip(innerClip);
 
             GradientPaint gp = new GradientPaint(
                 ix, iy + iw, blendToTransparent(liquidColorBottom, 1f - selectProgress),
@@ -180,7 +181,7 @@ public class FRadioButton extends JRadioButton {
             );
             g2.setPaint(gp);
             g2.fillOval(ix, iy, iw, iw);
-            g2.setClip(null);
+            g2.setClip(oldClip);
 
             // Glanzpunkt
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f * selectProgress));

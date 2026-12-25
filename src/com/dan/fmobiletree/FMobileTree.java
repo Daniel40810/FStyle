@@ -606,7 +606,7 @@ public class FMobileTree extends JPanel {
 
         // Glanz oben
         Shape clip = g2.getClip();
-        g2.setClip(new RoundRectangle2D.Double(-hl, -th/2.0, hl*2, th, 4, 4));
+        g2.clip(new RoundRectangle2D.Double(-hl, -th/2.0, hl*2, th, 4, 4));
         GradientPaint glanzP = new GradientPaint(0, (float)(-th/2), new Color(255,255,255,60),
                                                   0, 0,              new Color(255,255,255,0));
         g2.setPaint(glanzP);
@@ -680,7 +680,7 @@ public class FMobileTree extends JPanel {
 
         // 5) Glanzstreifen (oben links, geclippt)
         Shape savedClip = g2.getClip();
-        g2.setClip(new Ellipse2D.Double(ix, iy, id, id));
+        g2.clip(new Ellipse2D.Double(ix, iy, id, id));
         int gw = (int)(r * 0.52), gh = (int)(r * 0.46);
         GradientPaint shine = new GradientPaint(
             (float)(cx - r*0.38), (float)(cy - r*0.44),

@@ -721,7 +721,7 @@ public class FTubeRack extends JPanel {
 
         // Clip auf Innenraum
         Shape saved = g2.getClip();
-        g2.setClip(innerArea);
+        g2.clip(innerArea);
 
         // Gradient (Bodensatz→Oberfläche = unten→oben)
         GradientPaint liqGrad = new GradientPaint(
@@ -807,7 +807,7 @@ public class FTubeRack extends JPanel {
 
         // Linker Glanz-Streifen (25% Rohrbreite, geclippt)
         Shape saved = g2.getClip();
-        g2.setClip(tubeArea);
+        g2.clip(tubeArea);
         int glowW = lw / 4;
         GradientPaint shineL = new GradientPaint(
                 lx + 2, 0, new Color(255,255,255,110),
@@ -868,7 +868,7 @@ public class FTubeRack extends JPanel {
     private void paintBubbles(Graphics2D g2, TubeState st,
                               int ix, int iy, int iw, int ih, Area innerArea) {
         Shape saved = g2.getClip();
-        g2.setClip(innerArea);
+        g2.clip(innerArea);
 
         for (Bubble b : st.bubbles) {
             int alpha = (int)(b.life * 180);

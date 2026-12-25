@@ -627,7 +627,7 @@ public class FFlowFunnel extends JPanel {
 
         // 5) Linker Glanzstreifen
         Shape clip = g2.getClip();
-        g2.setClip(chamber);
+        g2.clip(chamber);
         float glowW = (g.topRightX - g.topLeftX) * 0.18f;
         GradientPaint shine = new GradientPaint(
             g.topLeftX + 3, 0, FColors.withAlpha(themeGlassHighlight, 70),

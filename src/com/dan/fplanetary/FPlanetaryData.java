@@ -443,7 +443,8 @@ public class FPlanetaryData extends JPanel {
                     RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
             Shape clip = new RoundRectangle2D.Float(0, 0, w, h, cornerArc, cornerArc);
-            g2.setClip(clip);
+            Shape oldClip = g2.getClip();
+            g2.clip(clip);
             g2.drawImage(frameBuffer, 0, 0, w, h, null);
 
             computeScreenProjection(view, proj, w, h);
@@ -460,7 +461,7 @@ public class FPlanetaryData extends JPanel {
                 paintTooltip(g2, w, h);
             }
 
-            g2.setClip(null);
+            g2.setClip(oldClip);
             g2.setStroke(new BasicStroke(1f));
             g2.setColor(FColors.withAlpha(glassRim, 70));
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, cornerArc, cornerArc));

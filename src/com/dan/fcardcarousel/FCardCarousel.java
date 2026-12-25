@@ -769,7 +769,7 @@ public class FCardCarousel extends JPanel {
         // ---- 4) Liquid-Akzent am oberen Rand ----
         {
             Shape oldClip = g2.getClip();
-            g2.setClip(cardShape);
+            g2.clip(cardShape);
             int accentH = (int) (4 * s);
             Color top = completed ? completedColor : primaryColor;
             Color bot = completed ? completedAccent : accentColor;
@@ -801,7 +801,7 @@ public class FCardCarousel extends JPanel {
         // ---- 6) Glanz-Streifen ----
         {
             Shape oldClip = g2.getClip();
-            g2.setClip(cardShape);
+            g2.clip(cardShape);
             double shX = x + w * 0.06;
             double shY = y + h * 0.05;
             double shW = w * 0.18;

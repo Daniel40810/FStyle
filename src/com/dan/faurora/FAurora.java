@@ -516,7 +516,7 @@ public class FAurora extends JComponent {
         AffineTransform old = g2.getTransform();
         Shape oldClip = g2.getClip();
 
-        g2.setClip(new Rectangle2D.Float(0, reflY, w, reflH));
+        g2.clip(new Rectangle2D.Float(0, reflY, w, reflH));
         // Um die Achse spiegeln und stauchen
         g2.translate(0, reflY * 2);
         g2.scale(1, -0.45f);

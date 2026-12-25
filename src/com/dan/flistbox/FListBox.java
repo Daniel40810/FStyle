@@ -320,13 +320,15 @@ public class FListBox<E> extends JList<E> {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                java.awt.Shape oldClip = g2.getClip();
                 for (Ripple r : ripples) {
                     Rectangle c = r.cell;
                     int a2 = (variant.pill ? c.height : arc);
                     RoundRectangle2D clip = new RoundRectangle2D.Float(
                             c.x + variant.hMargin, c.y + variant.vMargin,
                             c.width - 2f * variant.hMargin, c.height - 2f * variant.vMargin, a2, a2);
-                    g2.setClip(clip);
+                    g2.setClip(oldClip);
+                    g2.clip(clip);
                     float a = clampF(r.alpha * (rippleColor.getAlpha() / 255f));
                     Composite oc = g2.getComposite();
                     g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));

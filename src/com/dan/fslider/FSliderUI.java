@@ -173,7 +173,7 @@ public class FSliderUI extends BasicSliderUI {
 
         // Innenschatten oben (Vertiefung)
         Shape oldClip = g2.getClip();
-        g2.setClip(shape);
+        g2.clip(shape);
         g2.setPaint(new GradientPaint(
                 bar.x, bar.y, new Color(0, 0, 0, 90),
                 bar.x, bar.y + Math.max(4, bar.height / 2), new Color(0, 0, 0, 0)));
@@ -191,7 +191,7 @@ public class FSliderUI extends BasicSliderUI {
         RoundRectangle2D shape =
                 new RoundRectangle2D.Float(bar.x, bar.y, bar.width, bar.height, arc, arc);
         Shape oldClip = g2.getClip();
-        g2.setClip(shape);
+        g2.clip(shape);
         Color hi = f.getGlassHighlight();
         // Schmaler Glanzstreifen an der Oberkante (horizontal) bzw. linken Kante (vertikal)
         if (horizontal) {

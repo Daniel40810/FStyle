@@ -401,7 +401,6 @@ public class FCollapsiblePanel extends JPanel {
         paintHeader(g2, theme, w);
         paintAccentLine(g2, theme, w);
 
-        g2.setClip(outer);
         if (showBorder) {
             g2.setColor(theme.getGlassRim());
             g2.setStroke(new java.awt.BasicStroke(1.4f));
@@ -424,7 +423,7 @@ public class FCollapsiblePanel extends JPanel {
 
         if (rippleOn) {
             Graphics2D rg = (Graphics2D) g2.create();
-            rg.setClip(0, 0, w, headerHeight);
+            rg.clipRect(0, 0, w, headerHeight);
             rg.setColor(FColors.withAlpha(theme.getRipple(), Math.max(0f, rippleA)));
             rg.fill(new java.awt.geom.Ellipse2D.Float(
                     rippleX - rippleR / 2f, rippleY - rippleR / 2f, rippleR, rippleR));

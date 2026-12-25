@@ -773,7 +773,7 @@ public class FBubbleForm extends JPanel {
         // ---- 4) Liquid-Gradient ----
         {
             Shape clip = g2.getClip();
-            g2.setClip(bubbleShape);
+            g2.clip(bubbleShape);
             Rectangle2D bounds = bubbleShape.getBounds2D();
             GradientPaint liq = new GradientPaint(
                     0, (float) (bounds.getY() + bounds.getHeight()), botColor,
@@ -796,7 +796,7 @@ public class FBubbleForm extends JPanel {
         // ---- 6) Glanz-Streifen (obere Hälfte, geclippt) ----
         {
             Shape clip = g2.getClip();
-            g2.setClip(bubbleShape);
+            g2.clip(bubbleShape);
             Rectangle2D bounds = bubbleShape.getBounds2D();
             double shX = bounds.getX() + bounds.getWidth() * 0.15;
             double shY = bounds.getY() + bounds.getHeight() * 0.08;

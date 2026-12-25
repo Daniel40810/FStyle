@@ -407,9 +407,9 @@ public class FBarChart extends JPanel {
         categoryBoxes.clear();
         int selected = selectedCategory < catCount ? selectedCategory : -1;
 
-        // Clip to chart area (hide scrolled content)
+        // Clip to chart area (hide scrolled content); narrows the given clip, never replaces it (scroll panes)
         Shape oldClip = g2.getClip();
-        g2.setClip(cx, cy, cw, ch + bottomMargin);
+        g2.clipRect(cx, cy, cw, ch + bottomMargin);
         Composite solid = g2.getComposite();
         Composite faded = AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
                 Math.max(0.05f, Math.min(1f, unselectedAlpha)));

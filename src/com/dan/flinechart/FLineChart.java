@@ -237,10 +237,10 @@ public class FLineChart extends JPanel {
         int nc = model.getCategoryNames().length;
         if (nc == 0) return;
 
-        // Reveal clip mask
+        // Reveal clip mask; narrows the given clip, never replaces it (scroll panes)
         Shape oldClip = g2.getClip();
         int revealX = cx + (int)(cw * revealProgress);
-        g2.setClip(cx, 0, revealX - cx, getHeight());
+        g2.clipRect(cx, 0, revealX - cx, getHeight());
 
         for (int s = 0; s < series.size(); s++) {
             if (s >= ptX.length) break;

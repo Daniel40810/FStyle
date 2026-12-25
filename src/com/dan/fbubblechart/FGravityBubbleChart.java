@@ -635,7 +635,7 @@ public class FGravityBubbleChart extends JPanel {
         // 4. Inner particles (clipped to bubble)
         if (showParticles && r > 14) {
             Shape oldClip = g2.getClip();
-            g2.setClip(body);
+            g2.clip(body);
             for (Particle p : b.particles) {
                 float px = bx + (float)Math.cos(p.angle) * p.dist * r * 0.85f;
                 float py = by + (float)Math.sin(p.angle) * p.dist * r * 0.85f;
@@ -781,7 +781,7 @@ public class FGravityBubbleChart extends JPanel {
         g2.draw(box);
         // Top shine
         Shape oldClip = g2.getClip();
-        g2.setClip(box);
+        g2.clip(box);
         g2.setPaint(new GradientPaint(bx, by, new Color(255,255,255,30), bx, by + boxH * 0.5f, new Color(255,255,255,0)));
         g2.fillRect(bx, by, boxW, boxH / 2);
         g2.setClip(oldClip);

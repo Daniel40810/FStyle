@@ -442,10 +442,9 @@ public class FTree extends JTree {
         Shape oldClip = g2.getClip();
         Composite oc = g2.getComposite();
         for (Ripple r : ripples) {
+            g2.setClip(oldClip);
             if (r.clip != null) {
-                g2.setClip(shapeOf(r.clip));
-            } else {
-                g2.setClip(oldClip);
+                g2.clip(shapeOf(r.clip));
             }
             float a = clampF(r.alpha * (rippleColor.getAlpha() / 255f));
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));

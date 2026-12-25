@@ -468,7 +468,7 @@ public class FKompass extends JPanel {
 
     private void drawShine(Graphics2D g2, int cx, int cy, int r) {
         Graphics2D g = (Graphics2D) g2.create();
-        g.setClip(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+        g.clip(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
         FIconPaint.shine(g, cx - r, cy - r, r * 1.3f, r * 1.3f);
         g.dispose();
     }

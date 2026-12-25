@@ -308,7 +308,7 @@ public class FLavaLamp extends JPanel {
 
         // 4. Draw liquid ambient (dark background inside glass)
         Shape oldClip = g2.getClip();
-        g2.setClip(lampInnerShape);
+        g2.clip(lampInnerShape);
         g2.setColor(liquidAmbient);
         g2.fill(lampInnerShape);
 
@@ -581,7 +581,7 @@ public class FLavaLamp extends JPanel {
 
         // Left shine highlight
         Shape oldClip = g2.getClip();
-        g2.setClip(lampBodyShape);
+        g2.clip(lampBodyShape);
 
         float halfW = lampW / 2;
         float shineX = cx - halfW * 0.75f;

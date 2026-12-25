@@ -278,7 +278,7 @@ public class FPlasmaGlobe extends JComponent {
     // Schicht 3: Plasma-Blitze
     private void drawBolts(Graphics2D g2, float cx, float cy, float r) {
         Shape oldClip = g2.getClip();
-        g2.setClip(new Ellipse2D.Float(cx - r + 2, cy - r + 2, (r - 2) * 2, (r - 2) * 2));
+        g2.clip(new Ellipse2D.Float(cx - r + 2, cy - r + 2, (r - 2) * 2, (r - 2) * 2));
 
         for (Bolt bolt : bolts) {
             drawSingleBolt(g2, cx, cy, r, bolt, 0);
@@ -420,7 +420,7 @@ public class FPlasmaGlobe extends JComponent {
     // Schicht 3b: Funken
     private void drawSparks(Graphics2D g2, float cx, float cy, float r) {
         Shape oldClip = g2.getClip();
-        g2.setClip(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+        g2.clip(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
         for (Spark s : sparks) {
             int alpha = (int)(200 * s.life * glowIntensity);
             if (alpha < 1) continue;
@@ -485,7 +485,7 @@ public class FPlasmaGlobe extends JComponent {
         // Großer Glanzstreifen oben links
         Shape oldClip = g2.getClip();
         Ellipse2D globe = new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2);
-        g2.setClip(globe);
+        g2.clip(globe);
 
         float shineX = cx - r * 0.45f;
         float shineY = cy - r * 0.55f;
